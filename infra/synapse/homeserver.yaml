@@ -1,0 +1,46 @@
+# Config Synapse de DEV (localhost uniquement)
+server_name: "localhost"
+public_baseurl: "http://localhost:8008/"
+pid_file: /data/homeserver.pid
+signing_key_path: /data/localhost.signing.key
+media_store_path: /data/media_store
+report_stats: false
+trusted_key_servers: []
+suppress_key_server_warning: true
+
+listeners:
+  - port: 8008
+    type: http
+    tls: false
+    x_forwarded: true
+    bind_addresses: ["0.0.0.0"]
+    resources:
+      - names: [client]
+        compress: false
+
+database:
+  name: psycopg2
+  args:
+    host: postgres
+    user: causette
+    password: causette
+    dbname: synapse
+    cp_min: 2
+    cp_max: 10
+
+log_config: /config/log.config
+
+# Pas de fédération pour le MVP
+federation_domain_whitelist: []
+
+# L'authentification est entièrement déléguée à MAS
+matrix_authentication_service:
+  enabled: true
+  endpoint: http://mas:8080/
+  secret_path: /secrets/synapse_mas_secret
+
+registration_shared_secret_path: /secrets/registration_shared_secret
+
+# Simplified sliding sync (MSC4186) est natif dans Synapse récent
+# Chiffrement par défaut dans tous les salons
+encryption_enabled_by_default_for_room_type: all

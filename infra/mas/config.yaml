@@ -1,0 +1,54 @@
+# Config MAS de DEV. Les secrets sont dans .secrets/mas-secrets.yaml (fusionné au lancement).
+http:
+  public_base: http://localhost:8080/
+  issuer: http://localhost:8080/
+  listeners:
+    - name: web
+      resources:
+        - name: discovery
+        - name: human
+        - name: oauth
+        - name: compat
+        - name: graphql
+        - name: assets
+      binds:
+        - address: "[::]:8080"
+    - name: internal
+      resources:
+        - name: health
+      binds:
+        - address: "[::]:8081"
+
+database:
+  uri: postgresql://causette:causette@postgres/mas
+
+matrix:
+  kind: synapse
+  homeserver: localhost
+  endpoint: http://synapse:8008/
+  secret_file: /secrets/synapse_mas_secret
+
+passwords:
+  enabled: true
+  schemes:
+    - version: 1
+      algorithm: argon2id
+  minimum_complexity: 3
+
+account:
+  # Pour le dev : inscription libre. Plus tard : sur invitation (registration token).
+  password_registration_enabled: true
+  password_registration_email_required: false
+  password_recovery_enabled: false
+
+email:
+  from: '"Causette" <noreply@localhost>'
+  reply_to: '"Causette" <noreply@localhost>'
+  transport: blackhole
+
+policy:
+  data:
+    client_registration:
+      # Autorise http://localhost en redirect URI (dev uniquement)
+      allow_insecure_uris: true
+      allow_host_mismatch: true

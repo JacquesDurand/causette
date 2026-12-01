@@ -1,0 +1,59 @@
+import { ClientEvent, createClient, HttpApiEvent, SyncState, type MatrixClient } from 'matrix-js-sdk'
+import { HOMESERVER_URL } from './config'
+import { EscrowRecoveryProvider, RecoveryKeyManager } from './recovery'
+import { saveSession, type StoredSession } from './session'
+
+export interface MatrixContext {
+  client: MatrixClient
+  recovery: RecoveryKeyManager
+}
+
+/** Crée le client, initialise le chiffrement et attend la première synchro. */
+export async function startMatrixClient(session: StoredSession, onSessionLost: () => void): Promise<MatrixContext> {
+  let current = session
+  // Le fournisseur a besoin du jeton courant (il change à chaque rafraîchissement)
+  const recovery = new RecoveryKeyManager(new EscrowRecoveryProvider(() => client.getAccessToken()))
+
+  const client = createClient({
+    baseUrl: HOMESERVER_URL,
+    userId: session.userId,
+    deviceId: session.deviceId,
+    accessToken: session.accessToken,
+    refreshToken: session.refreshToken,
+    oauthClientId: session.clientId,
+    onTokenRefresh: (tokens) => {
+      current = { ...current, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken ?? current.refreshToken }
+      saveSession(current)
+    },
+    cryptoCallbacks: {
+      // Appelé quand une nouvelle clé est créée : on la confie au séquestre
+      cacheSecretStorageKey: (keyId, _info, key) => recovery.onNewKey({ keyId, key }),
+      // Appelé quand le SDK a besoin de lire le coffre de secrets : jamais de question à l'utilisateur
+      getSecretStorageKey: async ({ keys }) => {
+        const k = await recovery.get()
+        return k && k.keyId in keys ? [k.keyId, k.key] : null
+      },
+    },
+  })
+
+  // Jeton révoqué ou rafraîchissement refusé : la session est morte côté serveur
+  client.on(HttpApiEvent.SessionLoggedOut, onSessionLost)
+
+  await client.initRustCrypto()
+
+  const ready = new Promise<void>((resolve, reject) => {
+    const onSync = (state: SyncState) => {
+      if (state === SyncState.Prepared || state === SyncState.Syncing) {
+        client.off(ClientEvent.Sync, onSync)
+        resolve()
+      } else if (state === SyncState.Error) {
+        client.off(ClientEvent.Sync, onSync)
+        reject(new Error('Impossible de joindre le serveur.'))
+      }
+    }
+    client.on(ClientEvent.Sync, onSync)
+  })
+  await client.startClient({ initialSyncLimit: 30, lazyLoadMembers: true })
+  await ready
+  return { client, recovery }
+}

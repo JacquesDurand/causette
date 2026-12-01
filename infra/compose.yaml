@@ -1,0 +1,60 @@
+name: causette
+services:
+  postgres:
+    restart: unless-stopped
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: causette
+      POSTGRES_PASSWORD: causette
+      POSTGRES_DB: causette
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432" # dev : tests Postgres du séquestre
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "causette"]
+      interval: 2s
+      retries: 30
+
+  mas:
+    restart: unless-stopped
+    image: ghcr.io/element-hq/matrix-authentication-service:latest
+    command: ["server", "--config", "/config/config.yaml", "--config", "/secrets/mas-secrets.yaml"]
+    volumes:
+      - ./mas/config.yaml:/config/config.yaml:ro
+      - ./.secrets:/secrets:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  synapse:
+    restart: unless-stopped
+    image: ghcr.io/element-hq/synapse:latest
+    environment:
+      SYNAPSE_CONFIG_PATH: /config/homeserver.yaml
+    volumes:
+      - ./synapse:/config:ro
+      - ./data/synapse:/data
+      - ./.secrets:/secrets:ro
+    ports:
+      - "8008:8008"
+    depends_on:
+      postgres: { condition: service_healthy }
+      mas: { condition: service_started }
+
+  escrow:
+    restart: unless-stopped
+    build: ../escrow
+    environment:
+      DATABASE_URL: postgresql://causette:causette@postgres/escrow
+      HOMESERVER_URL: http://synapse:8008
+      ESCROW_KEY_FILE: /secrets/escrow_key
+      ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+    volumes:
+      - ./.secrets:/secrets:ro
+    ports:
+      - "8090:8090"
+    depends_on:
+      postgres: { condition: service_healthy }

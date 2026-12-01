@@ -1,0 +1,15 @@
+# Dépendances et builds
+node_modules/
+dist/
+target/
+
+infra/.secrets/
+infra/data/
+.env
+.env.*
+*.pem
+*.key
+
+# Divers
+*.log
+.DS_Store

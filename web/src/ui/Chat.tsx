@@ -1,0 +1,142 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { EventType, KnownMembership, MsgType, Preset, type MatrixClient, type MatrixEvent, type Room } from 'matrix-js-sdk'
+import type { EncryptionStatus } from '../matrix/encryption'
+import { useClientUpdates } from './useClientUpdates'
+
+interface Props {
+  client: MatrixClient
+  encryption: EncryptionStatus
+  onLogout: () => void
+}
+
+export function Chat({ client, encryption, onLogout }: Props) {
+  const tick = useClientUpdates(client)
+  const [selected, setSelected] = useState<string | null>(null)
+
+  const rooms = useMemo(
+    () =>
+      client
+        .getRooms()
+        .filter((r) => [KnownMembership.Join, KnownMembership.Invite].includes(r.getMyMembership() as KnownMembership))
+        .sort((a, b) => b.getLastActiveTimestamp() - a.getLastActiveTimestamp()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [client, tick],
+  )
+  const room = selected ? client.getRoom(selected) : null
+
+  const createGroup = async () => {
+    const name = prompt('Nom du groupe ?')
+    if (!name) return
+    const invite = prompt('Inviter quelqu’un (identifiant, ex. @alice:localhost) — facultatif') || undefined
+    const { room_id } = await client.createRoom({
+      name,
+      preset: Preset.PrivateChat,
+      invite: invite ? [invite] : undefined,
+      initial_state: [{ type: EventType.RoomEncryption, state_key: '', content: { algorithm: 'm.megolm.v1.aes-sha2' } }],
+    })
+    setSelected(room_id)
+  }
+
+  return (
+    <div className="layout">
+      <aside className="sidebar">
+        <header>
+          <strong>{client.getUser(client.getSafeUserId())?.displayName ?? client.getSafeUserId()}</strong>
+          <button className="link" onClick={onLogout}>
+            Se déconnecter
+          </button>
+        </header>
+        {encryption === 'needs-recovery' && (
+          <p className="warning">Cet appareil n’a pas encore accès à vos anciens messages.</p>
+        )}
+        <button className="primary" onClick={createGroup}>
+          + Nouveau groupe
+        </button>
+        <ul className="rooms">
+          {rooms.map((r) => (
+            <li key={r.roomId}>
+              <button className={r.roomId === selected ? 'room active' : 'room'} onClick={() => setSelected(r.roomId)}>
+                <span>{r.name}</span>
+                {r.getMyMembership() === KnownMembership.Invite && <span className="badge">Invitation</span>}
+              </button>
+            </li>
+          ))}
+          {rooms.length === 0 && <li className="empty">Aucune conversation pour l’instant.</li>}
+        </ul>
+      </aside>
+      <section className="conversation">
+        {room ? <RoomView client={client} room={room} tick={tick} /> : <p className="empty center">Choisissez une conversation.</p>}
+      </section>
+    </div>
+  )
+}
+
+function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; tick: number }) {
+  const [draft, setDraft] = useState('')
+  const bottom = useRef<HTMLDivElement>(null)
+  const events = room.getLiveTimeline().getEvents()
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [events.length, tick])
+
+  if (room.getMyMembership() === KnownMembership.Invite) {
+    return (
+      <div className="center">
+        <p>Vous êtes invité·e à rejoindre « {room.name} ».</p>
+        <button className="primary big" onClick={() => client.joinRoom(room.roomId)}>
+          Rejoindre
+        </button>
+      </div>
+    )
+  }
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const body = draft.trim()
+    if (!body) return
+    setDraft('')
+    await client.sendMessage(room.roomId, { msgtype: MsgType.Text, body })
+  }
+
+  return (
+    <>
+      <header className="room-header">
+        <h2>{room.name}</h2>
+        {room.hasEncryptionStateEvent() && <span className="lock" title="Conversation chiffrée">🔒</span>}
+      </header>
+      <div className="timeline">
+        {events.filter(isDisplayable).map((ev) => (
+          <Message key={ev.getId() ?? ev.getTxnId()} ev={ev} mine={ev.getSender() === client.getUserId()} room={room} />
+        ))}
+        <div ref={bottom} />
+      </div>
+      <form className="composer" onSubmit={send}>
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Écrire un message…" aria-label="Message" />
+        <button className="primary" type="submit">
+          Envoyer
+        </button>
+      </form>
+    </>
+  )
+}
+
+function isDisplayable(ev: MatrixEvent) {
+  return ev.getType() === EventType.RoomMessage || ev.isEncrypted()
+}
+
+function Message({ ev, mine, room }: { ev: MatrixEvent; mine: boolean; room: Room }) {
+  const sender = room.getMember(ev.getSender() ?? '')?.name ?? ev.getSender()
+  // Jamais de "Unable to decrypt" brut : un message rassurant à la place
+  const text = ev.isDecryptionFailure()
+    ? 'Ce message n’est pas encore lisible sur cet appareil.'
+    : ev.isBeingDecrypted() || ev.getType() === EventType.RoomMessageEncrypted
+      ? '…'
+      : (ev.getContent().body as string | undefined)
+  return (
+    <div className={mine ? 'msg mine' : 'msg'}>
+      {!mine && <div className="sender">{sender}</div>}
+      <div className={ev.isDecryptionFailure() ? 'bubble muted' : 'bubble'}>{text}</div>
+    </div>
+  )
+}
