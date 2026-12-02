@@ -57,11 +57,5 @@ ou un mot de passe oublié ne fasse jamais perdre l'historique. Modèle de menac
 - [x] Séquestre de la clé : nouvel appareil = historique restauré sans aucun écran
 - [x] Auto-réparation : appareil de confiance + séquestre vide → nouvelle clé déposée
 - [x] Déconnexion et session expirée : nettoyage local fiable
-- [ ] Plusieurs onglets sur la même session : rafraîchissements concurrents → MAS tue la session (verrou inter-onglets à prévoir)
-- [ ] Déconnexion : fermer aussi la session MAS du navigateur (ordinateurs partagés)
-- [ ] Supprimer l'écran de consentement MAS (client "first-party")
-- [ ] Séquestre : gérer l'expiration du jeton (pas de rafraîchissement sur un 401)
-- [ ] Cas « tout perdu » (séquestre vide, aucun appareil) : réinitialisation de l'identité
-- [ ] Connexion d'un second appareil par QR code
-- [ ] Partage de l'historique avec les nouveaux membres invités
-- [ ] Empaquetage Capacitor (Android / iOS) + notifications
+
+Le travail restant est suivi dans les [issues GitHub](https://github.com/JacquesDurand/causette/issues), par jalon : voir [docs/roadmap.md](docs/roadmap.md).
