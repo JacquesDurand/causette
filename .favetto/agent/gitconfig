@@ -1,0 +1,11 @@
+# Configuration git système de l'image de l'agent.
+# Authentification HTTPS vers GitHub par le token GH_TOKEN (via gh), jamais de clé SSH.
+[credential "https://github.com"]
+	helper =
+	helper = !gh auth git-credential
+[url "https://github.com/"]
+	insteadOf = git@github.com:
+[init]
+	defaultBranch = main
+[safe]
+	directory = *

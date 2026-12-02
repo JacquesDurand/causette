@@ -1,0 +1,50 @@
+# Agents de code (favetto + conteneur)
+
+Les agents lancés par [favetto](https://github.com/oknozor/favetto) tournent dans un
+conteneur Docker, sur un **clone dédié** du dépôt. Ils ne voient ni ta copie de
+travail, ni tes clés SSH/GPG, ni ton compte Claude.
+
+## Pipeline (`.favetto/tasks/`)
+
+| Tâche | Rôle | Modèle par défaut |
+|---|---|---|
+| `triage` | Choisit les issues `agent-ok` prêtes (sans `needs-decision`, sans PR ouverte, dépendances fermées) | `deepseek/deepseek-v4.1-flash` |
+| `plan` | Écrit un plan d'implémentation, le passe à `implement` | `deepseek/deepseek-v4.1-flash` |
+| `implement` | Code dans un worktree, teste, pousse une branche, ouvre une PR (jamais de fusion) | `z-ai/glm-5.3` |
+
+Les modèles passent par OpenRouter et se changent au lancement manuel d'une tâche.
+`implement` se lance aussi seul sur une issue (le plan est alors facultatif).
+
+## Garde-fous
+
+- `main` est protégée : PR, CI verte et **commits signés** obligatoires. Les commits de
+  l'agent ne sont pas signés : une PR d'agent ne peut être fusionnée qu'après
+  `scripts/adopt-pr.sh <n>`, qui les reprend à ton nom et les signe.
+- Token GitHub fine-grained limité au dépôt, sans permission Administration.
+- Crédits OpenRouter prépayés : plafond de dépense strict.
+
+## Installation
+
+```bash
+# 1. Image de l'agent
+docker build -t causette-agent .favetto/agent
+
+# 2. Clone dédié aux agents (HTTPS : l'agent s'authentifie avec GH_TOKEN)
+git clone https://github.com/JacquesDurand/causette ~/code/causette-agents
+
+# 3. Secrets (fichier 600, format docker --env-file, sans guillemets)
+#    ~/.config/causette-agent/env :
+#      GH_TOKEN=github_pat_…
+#      OPENROUTER_API_KEY=sk-or-…
+
+# 4. Config favetto : ~/.config/favetto/config.toml (agent `causette` qui lance
+#    .favetto/agent/run-agent.sh, dépôt ~/code/causette-agents,
+#    worktree_dir = ".favetto/worktrees")
+
+# 5. Lancer
+favetto daemon     # terminal 1
+favetto tui        # terminal 2
+```
+
+Mettre à jour les tâches ou l'image : `git -C ~/code/causette-agents pull`, puis
+reconstruire l'image si `.favetto/agent/` a changé.
