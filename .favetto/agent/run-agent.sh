@@ -42,13 +42,29 @@ while IFS='=' read -r name _; do
   git_env+=(-e "$name")
 done < <(env | grep -E '^GIT_[A-Z0-9_]+=' || true)
 
-exec docker run --rm -i --init \
-  --user "$(id -u):$(id -g)" \
-  --cap-drop ALL --security-opt no-new-privileges \
-  --pids-limit 2048 --memory 8g \
-  --env-file "$env_file" \
-  "${git_env[@]}" \
-  -v "$agent_home:/home/agent" \
-  -v "$repo_root:$repo_root" \
-  -w "$PWD" \
-  "$image" "$@"
+docker_args=(
+  --rm -i --init
+  --user "$(id -u):$(id -g)"
+  --cap-drop ALL --security-opt no-new-privileges
+  --pids-limit 2048 --memory 8g
+  --env-file "$env_file"
+  "${git_env[@]}"
+  -v "$agent_home:/home/agent"
+  -v "$repo_root:$repo_root"
+  -w "$PWD"
+)
+
+# Premier lancement : opencode crée sa base SQLite au démarrage, et plusieurs agents
+# lancés en même temps sur un HOME neuf se gênent (« table already exists »).
+# On la crée une seule fois, sous verrou, avant de lancer l'agent.
+opencode_db=$agent_home/.local/share/opencode/opencode.db
+if [[ ! -e $opencode_db ]]; then
+  (
+    flock 9
+    if [[ ! -e $opencode_db ]]; then
+      docker run "${docker_args[@]}" "$image" opencode session list >/dev/null 2>&1 </dev/null || true
+    fi
+  ) 9>"$agent_home/.opencode-init.lock"
+fi
+
+exec docker run "${docker_args[@]}" "$image" "$@"

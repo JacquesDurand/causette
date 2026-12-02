@@ -1,5 +1,9 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "autoupdate": false,
-  "share": "disabled"
+  "share": "disabled",
+  "agent": {
+    "title": { "model": "openrouter/deepseek/deepseek-v4.1-flash" },
+    "summary": { "model": "openrouter/deepseek/deepseek-v4.1-flash" }
+  }
 }
