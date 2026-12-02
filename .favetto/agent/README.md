@@ -10,10 +10,21 @@ travail, ni tes clés SSH/GPG, ni ton compte Claude.
 |---|---|---|
 | `triage` | Choisit les issues `agent-ok` prêtes (sans `needs-decision`, sans PR ouverte, dépendances fermées) | `deepseek/deepseek-v4.1-flash` |
 | `plan` | Écrit un plan d'implémentation, le passe à `implement` | `deepseek/deepseek-v4.1-flash` |
-| `implement` | Code dans un worktree, teste, pousse une branche, ouvre une PR (jamais de fusion) | `z-ai/glm-5.3` |
+| `implement` | Code dans un worktree, teste, pousse une branche, ouvre une PR (jamais de fusion), puis passe la PR à `review` | `anthropic/claude-haiku-5.5` |
+| `review` | Relit la PR (correction, règles d'`AGENTS.md`, périmètre, tests, simplicité) et publie un commentaire de revue avec un verdict | `moonshotai/kimi-k3.1-pro` |
 
 Les modèles passent par OpenRouter et se changent au lancement manuel d'une tâche.
-`implement` se lance aussi seul sur une issue (le plan est alors facultatif).
+`implement` se lance aussi seul sur une issue (le plan est alors facultatif), et
+`review` seul sur n'importe quelle PR.
+
+Choix des modèles (essai comparatif sur #15) : Haiku a produit une PR presque aussi
+bonne que Kimi K3.1 Pro et GLM-5.3 pour 30 à 40 fois moins cher (≈ 0,014 $ contre
+0,41 $ et 0,59 $). Il code donc par défaut, et un modèle d'une autre famille, plus
+fort, le relit. Pour une issue délicate, lance `implement` avec Kimi.
+
+Le relecteur publie sous ton compte (même token) : GitHub n'autorise alors qu'un
+commentaire de revue, ni approbation ni demande de changements. Le verdict guide ta
+décision de lancer `scripts/adopt-pr.sh`.
 
 ## Garde-fous
 
