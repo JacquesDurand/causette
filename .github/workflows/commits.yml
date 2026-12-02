@@ -1,0 +1,23 @@
+name: commits
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  conventional-commits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # actions/checkout ne gère pas les dépôts SHA-256 : il initialise un dépôt SHA-1
+      # et ne trouve pas nos commits. Dépôt public, pas besoin d'authentification.
+      - name: Checkout (dépôt SHA-256)
+        working-directory: .
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --no-tags origin "+$GITHUB_REF:refs/remotes/origin/ci" "+refs/heads/main:refs/remotes/origin/main"
+          git checkout -q --detach origin/ci
+      - run: scripts/check-commits.sh "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"

@@ -40,7 +40,9 @@ pub struct KeyCipher(Aes256Gcm);
 
 impl KeyCipher {
     pub fn new(master_key: &[u8]) -> Result<Self, CipherError> {
-        Aes256Gcm::new_from_slice(master_key).map(Self).map_err(|_| CipherError::InvalidMasterKey)
+        Aes256Gcm::new_from_slice(master_key)
+            .map(Self)
+            .map_err(|_| CipherError::InvalidMasterKey)
     }
 
     pub fn seal(&self, user_id: &str, plaintext: &[u8]) -> Result<Sealed, CipherError> {
@@ -48,15 +50,32 @@ impl KeyCipher {
         rand::fill(&mut nonce);
         let ciphertext = self
             .0
-            .encrypt(&Nonce::from(nonce), Payload { msg: plaintext, aad: user_id.as_bytes() })
+            .encrypt(
+                &Nonce::from(nonce),
+                Payload {
+                    msg: plaintext,
+                    aad: user_id.as_bytes(),
+                },
+            )
             .map_err(|_| CipherError::Encrypt)?;
         Ok(Sealed { nonce, ciphertext })
     }
 
-    pub fn open(&self, user_id: &str, nonce: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, CipherError> {
+    pub fn open(
+        &self,
+        user_id: &str,
+        nonce: &[u8],
+        ciphertext: &[u8],
+    ) -> Result<Vec<u8>, CipherError> {
         let nonce = Nonce::try_from(nonce).map_err(|_| CipherError::InvalidNonce)?;
         self.0
-            .decrypt(&nonce, Payload { msg: ciphertext, aad: user_id.as_bytes() })
+            .decrypt(
+                &nonce,
+                Payload {
+                    msg: ciphertext,
+                    aad: user_id.as_bytes(),
+                },
+            )
             .map_err(|_| CipherError::Decrypt)
     }
 }
@@ -73,7 +92,11 @@ mod tests {
     fn roundtrip() {
         let c = cipher();
         let sealed = c.seal("@alice:localhost", b"secret").unwrap();
-        assert_eq!(c.open("@alice:localhost", &sealed.nonce, &sealed.ciphertext).unwrap(), b"secret");
+        assert_eq!(
+            c.open("@alice:localhost", &sealed.nonce, &sealed.ciphertext)
+                .unwrap(),
+            b"secret"
+        );
     }
 
     #[test]
@@ -96,14 +119,20 @@ mod tests {
     fn bound_to_user_id() {
         let c = cipher();
         let sealed = c.seal("@alice:localhost", b"secret").unwrap();
-        assert_eq!(c.open("@mallory:localhost", &sealed.nonce, &sealed.ciphertext), Err(CipherError::Decrypt));
+        assert_eq!(
+            c.open("@mallory:localhost", &sealed.nonce, &sealed.ciphertext),
+            Err(CipherError::Decrypt)
+        );
     }
 
     #[test]
     fn wrong_master_key_fails() {
         let sealed = cipher().seal("@alice:localhost", b"secret").unwrap();
         let other = KeyCipher::new(&[8u8; 32]).unwrap();
-        assert_eq!(other.open("@alice:localhost", &sealed.nonce, &sealed.ciphertext), Err(CipherError::Decrypt));
+        assert_eq!(
+            other.open("@alice:localhost", &sealed.nonce, &sealed.ciphertext),
+            Err(CipherError::Decrypt)
+        );
     }
 
     #[test]
@@ -111,12 +140,21 @@ mod tests {
         let c = cipher();
         let mut sealed = c.seal("@alice:localhost", b"secret").unwrap();
         sealed.ciphertext[0] ^= 1;
-        assert_eq!(c.open("@alice:localhost", &sealed.nonce, &sealed.ciphertext), Err(CipherError::Decrypt));
+        assert_eq!(
+            c.open("@alice:localhost", &sealed.nonce, &sealed.ciphertext),
+            Err(CipherError::Decrypt)
+        );
     }
 
     #[test]
     fn rejects_bad_master_key_and_nonce() {
-        assert!(matches!(KeyCipher::new(&[0u8; 16]), Err(CipherError::InvalidMasterKey)));
-        assert_eq!(cipher().open("@a:b", &[0u8; 5], b"x"), Err(CipherError::InvalidNonce));
+        assert!(matches!(
+            KeyCipher::new(&[0u8; 16]),
+            Err(CipherError::InvalidMasterKey)
+        ));
+        assert_eq!(
+            cipher().open("@a:b", &[0u8; 5], b"x"),
+            Err(CipherError::InvalidNonce)
+        );
     }
 }
