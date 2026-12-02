@@ -54,6 +54,14 @@ button { font: inherit; cursor: pointer; border-radius: 12px; border: none; padd
 .bubble.muted { font-style: italic; color: var(--muted); }
 .composer { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); background: var(--panel); }
 .composer input { flex: 1; font: inherit; padding: 0.7em 1em; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 1.5rem; width: min(90vw, 26rem); }
+.dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+.dialog form { display: flex; flex-direction: column; gap: 1rem; }
+.dialog h2 { margin: 0; font-size: 1.2rem; }
+.dialog label { display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.9rem; color: var(--muted); }
+.dialog input { font: inherit; padding: 0.7em 1em; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.dialog button:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 700px) {
   .layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .sidebar { max-height: 40dvh; }
