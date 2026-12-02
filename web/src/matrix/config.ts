@@ -73,33 +73,26 @@ export function parseConfig(raw: unknown): AppConfig {
 
 /**
  * Charge /config.json au démarrage.
- * - absent (404, erreur réseau, ou réponse non-JSON : filet contre le repli SPA de Vite) → valeurs par défaut ;
- * - présent mais JSON invalide ou schéma invalide → Error avec message clair ;
- * - autre erreur HTTP → Error.
+ * - fichier absent (404, ou réponse non-JSON : repli SPA de Vite) → valeurs par défaut en dev seulement, erreur en production ;
+ * - erreur réseau, autre erreur HTTP, JSON invalide ou schéma invalide → Error avec message clair.
  */
 export async function loadConfig(url = '/config.json'): Promise<AppConfig> {
   let response: Response
   try {
     response = await fetch(url, { cache: 'no-store' })
   } catch {
-    console.warn(`${url} introuvable : valeurs de configuration par défaut utilisées.`)
-    current = FALLBACK_CONFIG
-    return current
+    throw new Error(`Impossible de joindre ${url}.`)
   }
 
-  if (response.status === 404) {
+  const isJson = response.headers.get('content-type')?.includes('json') ?? false
+  const missing = response.status === 404 || (response.ok && !isJson)
+  if (missing) {
+    if (!import.meta.env.DEV) throw new Error(`${url} est absent ou n’est pas un JSON (statut ${response.status}).`)
     console.warn(`${url} introuvable : valeurs de configuration par défaut utilisées.`)
     current = FALLBACK_CONFIG
     return current
   }
   if (!response.ok) throw new Error(`Impossible de charger la configuration (${response.status}).`)
-
-  const isJson = response.headers.get('content-type')?.includes('json') ?? false
-  if (!isJson) {
-    console.warn(`${url} n'est pas un JSON : valeurs de configuration par défaut utilisées.`)
-    current = FALLBACK_CONFIG
-    return current
-  }
 
   let raw: unknown
   try {

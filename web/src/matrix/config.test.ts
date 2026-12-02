@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getConfig, loadConfig, parseConfig, type AppConfig } from './config'
 
 const MINIMAL: AppConfig = { homeserverUrl: 'https://matrix.test', escrowUrl: 'https://escrow.test' }
@@ -84,5 +84,32 @@ describe('loadConfig', () => {
   it('rejette une autre erreur HTTP', async () => {
     mockFetchJson({}, 500)
     await expect(loadConfig()).rejects.toThrow(/500/)
+  })
+
+  it('rejette une erreur réseau au lieu de prendre les valeurs par défaut', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(loadConfig()).rejects.toThrow(/joindre \/config.json/)
+  })
+
+  describe('en production', () => {
+    beforeEach(() => vi.stubEnv('DEV', false))
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('rejette un fichier absent (404) au lieu d’utiliser localhost', async () => {
+      mockFetchJson({}, 404)
+      await expect(loadConfig()).rejects.toThrow(/absent/)
+    })
+
+    it('rejette la page HTML de repli au lieu d’utiliser localhost', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response('<!doctype html><html></html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+      )
+      await expect(loadConfig()).rejects.toThrow(/absent/)
+    })
+
+    it('rejette une erreur réseau', async () => {
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+      await expect(loadConfig()).rejects.toThrow(/joindre/)
+    })
   })
 })
