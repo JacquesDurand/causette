@@ -90,7 +90,9 @@ pub fn validate_recovery_key(body: &RecoveryKey) -> Result<Vec<u8>, AppError> {
     if body.key_id.is_empty() || body.key_id.len() > MAX_KEY_ID_LEN {
         return Err(AppError::BadRequest("key_id invalide"));
     }
-    let key = B64.decode(&body.key).map_err(|_| AppError::BadRequest("key: base64 invalide"))?;
+    let key = B64
+        .decode(&body.key)
+        .map_err(|_| AppError::BadRequest("key: base64 invalide"))?;
     if key.len() != SECRET_STORAGE_KEY_LEN {
         return Err(AppError::BadRequest("key: longueur invalide"));
     }
@@ -107,14 +109,21 @@ async fn authenticate<S>(state: &AppState<S>, headers: &HeaderMap) -> Result<Str
     let token = bearer_token(headers).ok_or(AppError::Unauthorized)?;
     let resp = state
         .http
-        .get(format!("{}/_matrix/client/v3/account/whoami", state.homeserver))
+        .get(format!(
+            "{}/_matrix/client/v3/account/whoami",
+            state.homeserver
+        ))
         .bearer_auth(token)
         .send()
         .await
         .context("appel whoami")?;
 
     match resp.status() {
-        s if s.is_success() => Ok(resp.json::<Whoami>().await.context("réponse whoami")?.user_id),
+        s if s.is_success() => Ok(resp
+            .json::<Whoami>()
+            .await
+            .context("réponse whoami")?
+            .user_id),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(AppError::Unauthorized),
         s => Err(anyhow::anyhow!("whoami a répondu {s}").into()),
     }
@@ -131,7 +140,10 @@ async fn get_key<S: KeyStore>(
         .open(&user_id, &stored.nonce, &stored.ciphertext)
         .with_context(|| format!("clé de {user_id}"))?;
     tracing::info!(%user_id, "clé de récupération remise");
-    Ok(Json(RecoveryKey { key_id: stored.key_id, key: B64.encode(key) }))
+    Ok(Json(RecoveryKey {
+        key_id: stored.key_id,
+        key: B64.encode(key),
+    }))
 }
 
 async fn put_key<S: KeyStore>(
@@ -144,7 +156,14 @@ async fn put_key<S: KeyStore>(
     let sealed = state.cipher.seal(&user_id, &key)?;
     state
         .store
-        .put(&user_id, StoredKey { key_id: body.key_id.clone(), nonce: sealed.nonce.to_vec(), ciphertext: sealed.ciphertext })
+        .put(
+            &user_id,
+            StoredKey {
+                key_id: body.key_id.clone(),
+                nonce: sealed.nonce.to_vec(),
+                ciphertext: sealed.ciphertext,
+            },
+        )
         .await?;
     tracing::info!(%user_id, key_id = %body.key_id, "clé de récupération enregistrée");
     Ok(StatusCode::NO_CONTENT)
@@ -167,7 +186,10 @@ pub fn router<S: KeyStore>(state: Arc<AppState<S>>, allowed_origins: Vec<HeaderV
 
     Router::new()
         .route("/health", get(|| async { "ok" }))
-        .route("/v1/recovery-key", get(get_key::<S>).put(put_key::<S>).delete(delete_key::<S>))
+        .route(
+            "/v1/recovery-key",
+            get(get_key::<S>).put(put_key::<S>).delete(delete_key::<S>),
+        )
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -192,13 +214,19 @@ mod tests {
     }
 
     fn body(key_id: &str, key: &str) -> RecoveryKey {
-        RecoveryKey { key_id: key_id.into(), key: key.into() }
+        RecoveryKey {
+            key_id: key_id.into(),
+            key: key.into(),
+        }
     }
 
     #[test]
     fn validation_accepts_32_byte_key() {
         let key = B64.encode([1u8; 32]);
-        assert_eq!(validate_recovery_key(&body("kid", &key)).unwrap(), vec![1u8; 32]);
+        assert_eq!(
+            validate_recovery_key(&body("kid", &key)).unwrap(),
+            vec![1u8; 32]
+        );
     }
 
     #[test]
@@ -212,7 +240,10 @@ mod tests {
             body("kid", &B64.encode([1u8; 64])),
         ];
         for case in cases {
-            assert!(matches!(validate_recovery_key(&case), Err(AppError::BadRequest(_))), "{case:?}");
+            assert!(
+                matches!(validate_recovery_key(&case), Err(AppError::BadRequest(_))),
+                "{case:?}"
+            );
         }
     }
 }

@@ -13,7 +13,8 @@ pub struct StoredKey {
 
 pub trait KeyStore: Send + Sync + 'static {
     fn get(&self, user_id: &str) -> impl Future<Output = anyhow::Result<Option<StoredKey>>> + Send;
-    fn put(&self, user_id: &str, key: StoredKey) -> impl Future<Output = anyhow::Result<()>> + Send;
+    fn put(&self, user_id: &str, key: StoredKey)
+    -> impl Future<Output = anyhow::Result<()>> + Send;
     fn delete(&self, user_id: &str) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
@@ -38,12 +39,17 @@ impl PgKeyStore {
 
 impl KeyStore for PgKeyStore {
     async fn get(&self, user_id: &str) -> anyhow::Result<Option<StoredKey>> {
-        let row: Option<(String, Vec<u8>, Vec<u8>)> =
-            sqlx::query_as("SELECT key_id, nonce, ciphertext FROM recovery_keys WHERE user_id = $1")
-                .bind(user_id)
-                .fetch_optional(&self.0)
-                .await?;
-        Ok(row.map(|(key_id, nonce, ciphertext)| StoredKey { key_id, nonce, ciphertext }))
+        let row: Option<(String, Vec<u8>, Vec<u8>)> = sqlx::query_as(
+            "SELECT key_id, nonce, ciphertext FROM recovery_keys WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.0)
+        .await?;
+        Ok(row.map(|(key_id, nonce, ciphertext)| StoredKey {
+            key_id,
+            nonce,
+            ciphertext,
+        }))
     }
 
     async fn put(&self, user_id: &str, key: StoredKey) -> anyhow::Result<()> {
@@ -64,7 +70,10 @@ impl KeyStore for PgKeyStore {
     }
 
     async fn delete(&self, user_id: &str) -> anyhow::Result<()> {
-        sqlx::query("DELETE FROM recovery_keys WHERE user_id = $1").bind(user_id).execute(&self.0).await?;
+        sqlx::query("DELETE FROM recovery_keys WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&self.0)
+            .await?;
         Ok(())
     }
 }

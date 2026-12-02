@@ -17,9 +17,13 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let database_url = required_env("DATABASE_URL")?;
-    let homeserver = required_env("HOMESERVER_URL")?.trim_end_matches('/').to_owned();
+    let homeserver = required_env("HOMESERVER_URL")?
+        .trim_end_matches('/')
+        .to_owned();
     let key_file = required_env("ESCROW_KEY_FILE")?;
-    let bind: SocketAddr = env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8090".into()).parse()?;
+    let bind: SocketAddr = env::var("BIND_ADDR")
+        .unwrap_or_else(|_| "0.0.0.0:8090".into())
+        .parse()?;
     let origins = env::var("ALLOWED_ORIGINS")
         .unwrap_or_default()
         .split(',')
@@ -28,14 +32,28 @@ async fn main() -> anyhow::Result<()> {
         .collect::<Result<Vec<_>, _>>()?;
 
     let master_key = B64
-        .decode(std::fs::read_to_string(&key_file).context("lecture de la clé serveur")?.trim())
+        .decode(
+            std::fs::read_to_string(&key_file)
+                .context("lecture de la clé serveur")?
+                .trim(),
+        )
         .context("clé serveur : base64 invalide")?;
     let cipher = KeyCipher::new(&master_key)?;
 
-    let store = PgKeyStore(PgPoolOptions::new().max_connections(5).connect(&database_url).await?);
+    let store = PgKeyStore(
+        PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
+            .await?,
+    );
     store.migrate().await?;
 
-    let state = Arc::new(AppState { store, cipher, http: reqwest::Client::new(), homeserver });
+    let state = Arc::new(AppState {
+        store,
+        cipher,
+        http: reqwest::Client::new(),
+        homeserver,
+    });
     tracing::info!(%bind, "service de séquestre démarré");
     let listener = tokio::net::TcpListener::bind(bind).await?;
     axum::serve(listener, router(state, origins)).await?;
