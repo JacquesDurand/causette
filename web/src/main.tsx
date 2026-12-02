@@ -10,11 +10,11 @@ async function start() {
   try {
     await loadConfig()
   } catch (e) {
+    console.error(e)
     root.render(
       <main className="center">
         <h1>{APP_NAME}</h1>
-        <p className="error">{(e as Error).message}</p>
-        <p>Vérifiez le fichier de configuration de l’instance.</p>
+        <p>Causette n’est pas disponible pour le moment. Prévenez la personne qui gère votre espace.</p>
       </main>,
     )
     return
