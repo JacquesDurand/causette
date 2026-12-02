@@ -1,0 +1,52 @@
+# Mises à jour automatiques des dépendances (Dependabot).
+# Référence : https://docs.github.com/code-security/dependabot
+version: 2
+updates:
+  # Client web (pnpm) — vérifié une fois par semaine.
+  - package-ecosystem: "npm"
+    directory: "/web"
+    schedule:
+      interval: "weekly"
+    groups:
+      # Le SDK Matrix et le module de chiffrement (WASM) doivent évoluer ensemble :
+      # groupe dédié, placé avant le groupe générique pour être prioritaire.
+      matrix:
+        patterns:
+          - "matrix-js-sdk"
+          - "@matrix-org/matrix-sdk-crypto-wasm"
+      # Toutes les autres mises à jour mineures et correctifs regroupées ;
+      # les majeures restent des PR individuelles.
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Séquestre (Rust) — une fois par semaine, toutes les mises à jour regroupées.
+  - package-ecosystem: "cargo"
+    directory: "/escrow"
+    schedule:
+      interval: "weekly"
+    groups:
+      cargo-dependencies:
+        patterns:
+          - "*"
+
+  # Images de base du Dockerfile du séquestre.
+  - package-ecosystem: "docker"
+    directory: "/escrow"
+    schedule:
+      interval: "weekly"
+
+  # Images de base de la stack de dev (infra/compose.yaml).
+  # Écosystème docker-compose : l'écosystème docker ne lit que les Dockerfile/
+  # Containerfile et les manifestes Kubernetes/Helm, pas les fichiers Compose.
+  - package-ecosystem: "docker-compose"
+    directory: "/infra"
+    schedule:
+      interval: "weekly"
+
+  # Actions utilisées par les workflows de .github/workflows.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
