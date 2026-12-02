@@ -1,5 +1,5 @@
 import { ClientEvent, createClient, HttpApiEvent, SyncState, type MatrixClient } from 'matrix-js-sdk'
-import { HOMESERVER_URL } from './config'
+import { getConfig } from './config'
 import { EscrowRecoveryProvider, RecoveryKeyManager } from './recovery'
 import { saveSession, type StoredSession } from './session'
 
@@ -15,7 +15,7 @@ export async function startMatrixClient(session: StoredSession, onSessionLost: (
   const recovery = new RecoveryKeyManager(new EscrowRecoveryProvider(() => client.getAccessToken()))
 
   const client = createClient({
-    baseUrl: HOMESERVER_URL,
+    baseUrl: getConfig().homeserverUrl,
     userId: session.userId,
     deviceId: session.deviceId,
     accessToken: session.accessToken,

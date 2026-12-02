@@ -1,0 +1,6 @@
+{
+  "homeserverUrl": "https://matrix.exemple.org",
+  "escrowUrl": "https://sequestre.exemple.org",
+  "organization": { "name": "Exemple", "logoUrl": "/logo.svg" },
+  "theme": { "accent": "#3b6", "accentContrast": "#fff" }
+}

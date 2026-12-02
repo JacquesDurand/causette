@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { MatrixClient } from 'matrix-js-sdk'
 import { completeLogin, isLoginCallback, startLogin } from './matrix/auth'
 import { startMatrixClient } from './matrix/client'
+import { APP_NAME, getConfig } from './matrix/config'
 import { ensureEncryption, type EncryptionStatus } from './matrix/encryption'
 import { loadSession, scheduleWipeAndReload, wipeIfPending } from './matrix/session'
 import { Chat } from './ui/Chat'
@@ -64,7 +65,7 @@ export default function App() {
     case 'welcome':
       return (
         <main className="center welcome">
-          <h1>Causette</h1>
+          <h1>{getConfig().organization?.name ?? APP_NAME}</h1>
           <p className="subtitle">Discutez simplement et en toute confidentialité avec les membres de votre groupe.</p>
           {state.error && <p className="error">{state.error}</p>}
           <button className="primary big" onClick={() => startLogin('login')}>

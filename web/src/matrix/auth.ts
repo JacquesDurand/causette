@@ -1,7 +1,7 @@
 // Connexion OIDC native via Matrix Authentication Service (MAS).
 // L'utilisateur saisit ses identifiants sur la page de MAS ; l'appli ne voit jamais le mot de passe.
 import { createClient, OAuth2, type ValidatedAuthMetadata } from 'matrix-js-sdk'
-import { APP_NAME, HOMESERVER_URL, REDIRECT_URI } from './config'
+import { APP_NAME, getConfig, REDIRECT_URI } from './config'
 import { saveSession, type StoredSession } from './session'
 
 const PENDING_KEY = 'causette.pendingLogin'
@@ -15,7 +15,7 @@ interface PendingLogin {
 }
 
 async function getAuthMetadata(): Promise<ValidatedAuthMetadata> {
-  return createClient({ baseUrl: HOMESERVER_URL }).getAuthMetadata()
+  return createClient({ baseUrl: getConfig().homeserverUrl }).getAuthMetadata()
 }
 
 async function getOrRegisterClientId(metadata: ValidatedAuthMetadata): Promise<string> {
@@ -72,7 +72,7 @@ export async function completeLogin(): Promise<StoredSession> {
   const oauth = new OAuth2(metadata, pending)
   const tokens = await oauth.completeAuthorizationCodeGrant(params.get('code')!, REDIRECT_URI)
 
-  const whoami = await createClient({ baseUrl: HOMESERVER_URL, accessToken: tokens.access_token }).whoami()
+  const whoami = await createClient({ baseUrl: getConfig().homeserverUrl, accessToken: tokens.access_token }).whoami()
   const session: StoredSession = {
     userId: whoami.user_id,
     deviceId: whoami.device_id ?? pending.deviceId,

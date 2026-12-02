@@ -2,7 +2,7 @@
 // L'abstraction RecoveryProvider permet de changer de stratégie sans toucher au reste :
 //   - EscrowRecoveryProvider : séquestre sur l'instance (MVP, l'admin est de confiance)
 //   - plus tard : PasskeyRecoveryProvider (WebAuthn PRF) si l'admin entre dans le modèle de menace
-import { ESCROW_URL } from './config'
+import { getConfig } from './config'
 
 export interface RecoveryKey {
   keyId: string
@@ -24,7 +24,7 @@ export class EscrowRecoveryProvider implements RecoveryProvider {
   private getAccessToken: () => string | null
   private baseUrl: string
 
-  constructor(getAccessToken: () => string | null, baseUrl = ESCROW_URL) {
+  constructor(getAccessToken: () => string | null, baseUrl = getConfig().escrowUrl) {
     this.getAccessToken = getAccessToken
     this.baseUrl = baseUrl
   }
