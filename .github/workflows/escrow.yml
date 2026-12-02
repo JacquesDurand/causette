@@ -42,7 +42,15 @@ jobs:
       # Obligatoire : en CI, tests/pg_store.rs échoue s'il n'est pas défini
       TEST_DATABASE_URL: postgresql://causette:causette@localhost:5432/escrow_test
     steps:
-      - uses: actions/checkout@v5
+      # actions/checkout ne gère pas les dépôts SHA-256 : il initialise un dépôt SHA-1
+      # et ne trouve pas nos commits. Dépôt public, pas besoin d'authentification.
+      - name: Checkout (dépôt SHA-256)
+        working-directory: .
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --no-tags --depth=1 origin "+$GITHUB_REF:refs/remotes/origin/ci"
+          git checkout -q --detach origin/ci
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -60,7 +68,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      # actions/checkout ne gère pas les dépôts SHA-256 : il initialise un dépôt SHA-1
+      # et ne trouve pas nos commits. Dépôt public, pas besoin d'authentification.
+      - name: Checkout (dépôt SHA-256)
+        working-directory: .
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --no-tags --depth=1 origin "+$GITHUB_REF:refs/remotes/origin/ci"
+          git checkout -q --detach origin/ci
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
