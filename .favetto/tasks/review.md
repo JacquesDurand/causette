@@ -49,7 +49,26 @@ foi.
    `gh issue view <n> --repo JacquesDurand/causette --comments`.
 3. Récupère le code de la PR pour lire les fichiers en entier, pas seulement le
    diff : `git fetch origin pull/{{ input.pr_number }}/head && git checkout --detach FETCH_HEAD`.
-4. Regarde l'état de la CI : `gh pr checks {{ input.pr_number }} --repo JacquesDurand/causette`.
+4. Attends la fin de la CI sur le dernier commit de la PR. GitHub met parfois
+   plusieurs minutes à la démarrer après un push : attends d'abord qu'elle
+   apparaisse (5 minutes au plus), puis qu'elle se termine (20 minutes au plus).
+   Pendant l'attente, avance la lecture du code dans une autre commande si tu le
+   peux.
+
+```bash
+pr={{ input.pr_number }}; repo=JacquesDurand/causette
+for _ in $(seq 1 20); do
+  gh pr checks "$pr" --repo "$repo" 2>&1 | grep -q 'no checks reported' || break
+  sleep 15
+done
+timeout 1200 gh pr checks "$pr" --repo "$repo" --watch --interval 30
+gh pr checks "$pr" --repo "$repo"
+```
+
+   Un check en échec est un point « À corriger » (cite le job et l'erreur, lisible
+   avec `gh run view <id> --repo JacquesDurand/causette --log-failed`). Si la CI
+   n'a pas démarré ou pas fini dans les délais, écris-le dans « Vérifié » : les
+   vérifications annoncées par la PR ne sont alors pas confirmées.
    Ne relance pas toute la suite ; lance seulement un test précis si tu as un doute
    concret sur un comportement.
 5. Relis selon ces critères, du plus grave au moins grave :
