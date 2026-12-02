@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventType, KnownMembership, MsgType, Preset, type MatrixClient, type MatrixEvent, type Room } from 'matrix-js-sdk'
 import type { EncryptionStatus } from '../matrix/encryption'
 import { useClientUpdates } from './useClientUpdates'
+import { NewGroupDialog } from './NewGroupDialog'
 
 interface Props {
   client: MatrixClient
@@ -23,11 +24,11 @@ export function Chat({ client, encryption, onLogout }: Props) {
     [client, tick],
   )
   const room = selected ? client.getRoom(selected) : null
+  const [newGroupOpen, setNewGroupOpen] = useState(false)
 
-  const createGroup = async () => {
-    const name = prompt('Nom du groupe ?')
-    if (!name) return
-    const invite = prompt('Inviter quelqu’un (identifiant, ex. @alice:localhost) — facultatif') || undefined
+  // Même comportement qu’avant : une salle privée chiffrée, avec une invitation facultative.
+  const createGroup = async (name: string, invite?: string) => {
+    setNewGroupOpen(false)
     const { room_id } = await client.createRoom({
       name,
       preset: Preset.PrivateChat,
@@ -49,7 +50,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
         {encryption === 'needs-recovery' && (
           <p className="warning">Cet appareil n’a pas encore accès à vos anciens messages.</p>
         )}
-        <button className="primary" onClick={createGroup}>
+        <button className="primary" onClick={() => setNewGroupOpen(true)}>
           + Nouveau groupe
         </button>
         <ul className="rooms">
@@ -67,6 +68,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
       <section className="conversation">
         {room ? <RoomView client={client} room={room} tick={tick} /> : <p className="empty center">Choisissez une conversation.</p>}
       </section>
+      <NewGroupDialog open={newGroupOpen} onCreate={createGroup} onCancel={() => setNewGroupOpen(false)} />
     </div>
   )
 }
