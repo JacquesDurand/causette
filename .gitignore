@@ -13,3 +13,9 @@ infra/data/
 # Divers
 *.log
 .DS_Store
+
+# favetto : seuls les tâches et l'image de l'agent sont versionnés
+# (rapports, plans, handoffs et worktrees restent locaux)
+.favetto/*
+!.favetto/tasks/
+!.favetto/agent/
