@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getConfig, loadConfig, parseConfig, type AppConfig } from './config'
+
+const MINIMAL: AppConfig = { homeserverUrl: 'https://matrix.test', escrowUrl: 'https://escrow.test' }
+
+const FULL: AppConfig = {
+  ...MINIMAL,
+  organization: { name: 'Exemple', logoUrl: '/logo.svg' },
+  theme: { accent: '#3b6', accentContrast: '#fff' },
+}
+
+function mockFetchJson(body: unknown, status = 200) {
+  return vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }),
+  )
+}
+
+describe('parseConfig', () => {
+  it('accepte une configuration complète', () => {
+    expect(parseConfig(FULL)).toEqual(FULL)
+  })
+
+  it('accepte une configuration minimale sans organization ni theme', () => {
+    const config = parseConfig(MINIMAL)
+    expect(config).toEqual(MINIMAL)
+    expect(config.organization).toBeUndefined()
+    expect(config.theme).toBeUndefined()
+  })
+
+  it('rejette ce qui n’est pas un objet', () => {
+    expect(() => parseConfig(null)).toThrow(/objet JSON/)
+    expect(() => parseConfig([MINIMAL])).toThrow(/objet JSON/)
+  })
+
+  it.each(['homeserverUrl', 'escrowUrl'])('rejette un champ requis manquant (%s)', (field) => {
+    const rest: Record<string, unknown> = { ...MINIMAL }
+    delete rest[field]
+    expect(() => parseConfig(rest)).toThrow(new RegExp(field))
+  })
+
+  it('rejette une organisation sans nom', () => {
+    expect(() => parseConfig({ ...MINIMAL, organization: {} })).toThrow(/organization/)
+  })
+
+  it('rejette un thème qui n’est pas un objet', () => {
+    expect(() => parseConfig({ ...MINIMAL, theme: 'bleu' })).toThrow(/theme/)
+  })
+})
+
+describe('loadConfig', () => {
+  it('charge la configuration du fichier', async () => {
+    mockFetchJson(FULL)
+    await loadConfig()
+    expect(getConfig()).toEqual(FULL)
+  })
+
+  it('utilise les valeurs par défaut quand le fichier est absent (404)', async () => {
+    mockFetchJson({}, 404)
+    await loadConfig()
+    expect(getConfig().homeserverUrl).toBe('http://localhost:8008')
+    expect(getConfig().escrowUrl).toBe('http://localhost:8090')
+  })
+
+  it('utilise les valeurs par défaut quand le serveur renvoie la page HTML de repli', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('<!doctype html><html></html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+    )
+    await loadConfig()
+    expect(getConfig().homeserverUrl).toBe('http://localhost:8008')
+  })
+
+  it('rejette un fichier qui n’est pas du JSON valide', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('{oops', { status: 200, headers: { 'content-type': 'application/json' } }),
+    )
+    await expect(loadConfig()).rejects.toThrow(/JSON valide/)
+  })
+
+  it('rejette une configuration JSON dont un champ requis manque', async () => {
+    mockFetchJson({ homeserverUrl: 'https://matrix.test' })
+    await expect(loadConfig()).rejects.toThrow(/escrowUrl/)
+  })
+
+  it('rejette une autre erreur HTTP', async () => {
+    mockFetchJson({}, 500)
+    await expect(loadConfig()).rejects.toThrow(/500/)
+  })
+
+  it('rejette une erreur réseau au lieu de prendre les valeurs par défaut', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(loadConfig()).rejects.toThrow(/joindre \/config.json/)
+  })
+
+  describe('en production', () => {
+    beforeEach(() => vi.stubEnv('DEV', false))
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('rejette un fichier absent (404) au lieu d’utiliser localhost', async () => {
+      mockFetchJson({}, 404)
+      await expect(loadConfig()).rejects.toThrow(/absent/)
+    })
+
+    it('rejette la page HTML de repli au lieu d’utiliser localhost', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response('<!doctype html><html></html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+      )
+      await expect(loadConfig()).rejects.toThrow(/absent/)
+    })
+
+    it('rejette une erreur réseau', async () => {
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+      await expect(loadConfig()).rejects.toThrow(/joindre/)
+    })
+  })
+})
