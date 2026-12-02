@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventType, KnownMembership, MsgType, Preset, type MatrixClient, type MatrixEvent, type Room } from 'matrix-js-sdk'
 import type { EncryptionStatus } from '../matrix/encryption'
+import { CreateGroupDialog } from './CreateGroupDialog'
 import { useClientUpdates } from './useClientUpdates'
 
 interface Props {
@@ -12,6 +13,7 @@ interface Props {
 export function Chat({ client, encryption, onLogout }: Props) {
   const tick = useClientUpdates(client)
   const [selected, setSelected] = useState<string | null>(null)
+  const [creatingGroup, setCreatingGroup] = useState(false)
 
   const rooms = useMemo(
     () =>
@@ -24,10 +26,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
   )
   const room = selected ? client.getRoom(selected) : null
 
-  const createGroup = async () => {
-    const name = prompt('Nom du groupe ?')
-    if (!name) return
-    const invite = prompt('Inviter quelqu’un (identifiant, ex. @alice:localhost) — facultatif') || undefined
+  const createGroup = async (name: string, invite?: string) => {
     const { room_id } = await client.createRoom({
       name,
       preset: Preset.PrivateChat,
@@ -49,9 +48,10 @@ export function Chat({ client, encryption, onLogout }: Props) {
         {encryption === 'needs-recovery' && (
           <p className="warning">Cet appareil n’a pas encore accès à vos anciens messages.</p>
         )}
-        <button className="primary" onClick={createGroup}>
+        <button className="primary" onClick={() => setCreatingGroup(true)}>
           + Nouveau groupe
         </button>
+        <CreateGroupDialog open={creatingGroup} onClose={() => setCreatingGroup(false)} onCreate={createGroup} />
         <ul className="rooms">
           {rooms.map((r) => (
             <li key={r.roomId}>
