@@ -12,6 +12,7 @@ travail, ni tes clés SSH/GPG, ni ton compte Claude.
 | `plan` | Écrit un plan d'implémentation, le passe à `implement` | `deepseek/deepseek-v4.1-flash` |
 | `implement` | Code dans un worktree, teste, pousse une branche, ouvre une PR (jamais de fusion), puis passe la PR à `review` | `anthropic/claude-haiku-5.5` |
 | `review` | Relit la PR (correction, règles d'`AGENTS.md`, périmètre, tests, simplicité) et publie un commentaire de revue avec un verdict | `moonshotai/kimi-k3.1-pro` |
+| `fix` | Applique la dernière relecture (et tes consignes facultatives) sur la branche de la PR, pousse de nouveaux commits, puis relance `review` | `anthropic/claude-haiku-5.5` |
 
 Les modèles passent par OpenRouter et se changent au lancement manuel d'une tâche.
 `implement` se lance aussi seul sur une issue (le plan est alors facultatif), et
@@ -25,6 +26,10 @@ fort, le relit. Pour une issue délicate, lance `implement` avec Kimi.
 Le relecteur publie sous ton compte (même token) : GitHub n'autorise alors qu'un
 commentaire de revue, ni approbation ni demande de changements. Le verdict guide ta
 décision de lancer `scripts/adopt-pr.sh`.
+
+Boucle de correction : `fix` n'est jamais lancé automatiquement. Après une relecture
+« ⚠️ à corriger », lance `fix` sur la PR (avec des consignes en plus si besoin) ;
+il relance `review` à la fin. Tu gardes la main sur le nombre de tours.
 
 ## Garde-fous
 
