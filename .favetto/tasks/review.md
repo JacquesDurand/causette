@@ -41,6 +41,10 @@ foi.
 1. Lis la PR et son diff :
    `gh pr view {{ input.pr_number }} --repo JacquesDurand/causette --comments`
    et `gh pr diff {{ input.pr_number }} --repo JacquesDurand/causette`.
+   Si une « Relecture automatique » existe déjà, c'est une nouvelle relecture après
+   corrections : vérifie dans le code que chacun de ses points « À corriger » a été
+   traité, ou écarté avec une raison valable (commentaire « Corrections après
+   relecture »), et dis-le point par point dans « Vérifié » ou « À corriger ».
 2. Lis l'issue liée (`Fixes #…`) et ses commentaires :
    `gh issue view <n> --repo JacquesDurand/causette --comments`.
 3. Récupère le code de la PR pour lire les fichiers en entier, pas seulement le
