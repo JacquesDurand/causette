@@ -57,7 +57,7 @@ button { font: inherit; cursor: pointer; border-radius: 12px; border: none; padd
 .sender { font-size: 0.8rem; color: var(--muted); margin: 0 0.5rem 0.15rem; }
 .bubble { background: var(--bubble); padding: 0.55em 0.9em; border-radius: 16px; white-space: pre-wrap; word-break: break-word; }
 .msg.mine .bubble { background: var(--bubble-mine); }
-.bubble.muted { font-style: italic; color: var(--muted); }
+.bubble.muted { font-style: italic; color: var(--text); }
 .composer { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); background: var(--panel); }
 .composer input { flex: 1; font: inherit; padding: 0.7em 1em; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
 .group-dialog { width: min(28rem, calc(100% - 2rem)); padding: 1.5rem; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); color: var(--text); }

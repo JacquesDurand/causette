@@ -16,6 +16,12 @@ describe('index.css', () => {
     expect(css).not.toMatch(/\.sidebar header\s*\{[^}]*align-items:\s*baseline/)
   })
 
+  it("affiche le message « non lisible » des bulles en --text (--muted n'atteint pas 4,5:1 sur les bulles), en italique", () => {
+    expect(css).toMatch(/\.bubble\.muted\s*\{[^}]*color:\s*var\(--text\);?[^}]*\}/)
+    expect(css).toMatch(/\.bubble\.muted\s*\{[^}]*font-style:\s*italic;?[^}]*\}/)
+    expect(css).not.toMatch(/\.bubble\.muted\s*\{[^}]*color:\s*var\(--muted\)/)
+  })
+
   it("dérive la couleur des bulles propres de l'accent, en clair comme en sombre", () => {
     const derived = css.match(/--bubble-mine:\s*color-mix\(in srgb,\s*var\(--accent\)\s*\d+%,\s*var\(--bg\)\)/g) ?? []
     expect(derived).toHaveLength(2)
