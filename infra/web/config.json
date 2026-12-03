@@ -1,0 +1,4 @@
+{
+  "homeserverUrl": "http://localhost:8008",
+  "escrowUrl": "http://localhost:8090"
+}

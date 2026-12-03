@@ -51,10 +51,22 @@ services:
       DATABASE_URL: postgresql://causette:causette@postgres/escrow
       HOMESERVER_URL: http://synapse:8008
       ESCROW_KEY_FILE: /secrets/escrow_key
-      ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081
     volumes:
       - ./.secrets:/secrets:ro
     ports:
       - "8090:8090"
     depends_on:
       postgres: { condition: service_healthy }
+
+  web:
+    restart: unless-stopped
+    build: ../web
+    environment:
+      # dev uniquement : les valeurs localhost ne vivent que dans cette stack
+      CAUSETTE_CONNECT_SRC: "http://localhost:8008 http://localhost:8080 http://localhost:8090"
+    volumes:
+      # config.json de dev servie par le serveur statique (non incluse dans l'image)
+      - ./web/config.json:/usr/share/nginx/html/config.json:ro
+    ports:
+      - "8081:8080"
