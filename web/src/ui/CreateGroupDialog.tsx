@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { isValidUserId } from './userId'
 
 interface Props {
   open: boolean
@@ -11,6 +12,7 @@ export function CreateGroupDialog({ open, onClose, onCreate }: Props) {
   const nameInput = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [invite, setInvite] = useState('')
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (open && !dialog.current?.open) {
@@ -24,6 +26,7 @@ export function CreateGroupDialog({ open, onClose, onCreate }: Props) {
   const close = () => {
     setName('')
     setInvite('')
+    setError(null)
     dialog.current?.close()
     onClose()
   }
@@ -33,6 +36,10 @@ export function CreateGroupDialog({ open, onClose, onCreate }: Props) {
     const trimmedName = name.trim()
     if (!trimmedName) return
     const trimmedInvite = invite.trim()
+    if (trimmedInvite && !isValidUserId(trimmedInvite)) {
+      setError('Cet identifiant n’est pas valide.')
+      return
+    }
     close()
     onCreate(trimmedName, trimmedInvite || undefined)
   }
@@ -66,10 +73,14 @@ export function CreateGroupDialog({ open, onClose, onCreate }: Props) {
             id="create-group-invite"
             name="invite"
             value={invite}
-            onChange={(event) => setInvite(event.target.value)}
+            onChange={(event) => {
+              setInvite(event.target.value)
+              setError(null)
+            }}
             placeholder="@alice:localhost"
           />
         </div>
+        {error && <p className="error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="button" className="secondary" onClick={close}>
             Annuler

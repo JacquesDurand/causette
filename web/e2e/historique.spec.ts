@@ -1,0 +1,50 @@
+import { expect, test } from '@playwright/test'
+import { expectNoCryptoJargon, login, openGroup, registerUser, waitForKeyBackup, type TestUser } from './helpers'
+
+let alice: TestUser
+let bob: TestUser
+
+test.beforeAll(() => {
+  alice = registerUser('alice-hist', 'Alice Hist')
+  bob = registerUser('bob-hist', 'Bob Hist')
+})
+
+test('un nouveau membre invité lit l’historique antérieur à son arrivée', async ({ browser }) => {
+  const bobContext = await browser.newContext()
+  const bobPage = await bobContext.newPage()
+  // Bob se connecte une fois AVANT l'invitation : il a un appareil et une identité de chiffrement.
+  await login(bobPage, bob)
+
+  const aliceContext = await browser.newContext()
+  const alicePage = await aliceContext.newPage()
+  await login(alicePage, alice)
+
+  const group = `Groupe historique ${Date.now().toString(36)}`
+  await alicePage.getByRole('button', { name: '+ Nouveau groupe' }).click()
+  await alicePage.getByLabel('Nom du groupe').fill(group)
+  await alicePage.getByRole('button', { name: 'Créer' }).click() // sans invitation
+  await expect(alicePage.getByRole('heading', { name: group })).toBeVisible()
+
+  const message = `Avant l’arrivée de Bob (${Date.now().toString(36)})`
+  await alicePage.getByLabel('Message').fill(message)
+  await alicePage.getByRole('button', { name: 'Envoyer' }).click()
+
+  // La clé Megolm doit être dans la sauvegarde AVANT l'invitation : le paquet MSC4268 en est construit.
+  await waitForKeyBackup(alicePage, 1)
+
+  await alicePage.getByRole('button', { name: 'Inviter quelqu’un' }).click()
+  await alicePage.getByLabel('Identifiant de la personne').fill(bob.mxid)
+  await alicePage.getByRole('button', { name: 'Inviter', exact: true }).click()
+  await expect(alicePage.getByRole('dialog')).toBeHidden()
+
+  await openGroup(bobPage, group)
+  await bobPage.getByRole('button', { name: 'Rejoindre' }).click()
+  await expect(bobPage.getByRole('heading', { name: group })).toBeVisible()
+
+  await expect(bobPage.getByText(message)).toBeVisible()
+  await expect(bobPage.getByText('Ce message n’est pas encore lisible sur cet appareil.')).toHaveCount(0)
+  await expectNoCryptoJargon(bobPage)
+
+  await aliceContext.close()
+  await bobContext.close()
+})

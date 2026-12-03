@@ -51,6 +51,8 @@ button { font: inherit; cursor: pointer; border-radius: 12px; border: none; padd
 .conversation { display: flex; flex-direction: column; min-height: 0; }
 .room-header { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); background: var(--panel); }
 .room-header h2 { margin: 0; font-size: 1.2rem; }
+.room-header .invite { margin-left: auto; }
+.conversation > .notice { margin: 0.75rem 1rem 0; }
 .timeline { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
 .msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 75%; }
 .msg.mine { align-self: flex-end; align-items: flex-end; }

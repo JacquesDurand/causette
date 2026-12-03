@@ -3,7 +3,9 @@ import { EventType, KnownMembership, MsgType, Preset, type MatrixClient, type Ma
 import { getConfig } from '../matrix/config'
 import type { EncryptionStatus } from '../matrix/encryption'
 import { CreateGroupDialog } from './CreateGroupDialog'
+import { InviteMemberDialog } from './InviteMemberDialog'
 import { useClientUpdates } from './useClientUpdates'
+import { describeInviteError } from './userId'
 
 if (import.meta.hot) {
   import.meta.hot.accept(() => import.meta.hot!.invalidate())
@@ -19,6 +21,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
   const tick = useClientUpdates(client)
   const [selected, setSelected] = useState<string | null>(null)
   const [creatingGroup, setCreatingGroup] = useState(false)
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null)
   const organization = getConfig().organization
 
   const rooms = useMemo(
@@ -36,10 +39,15 @@ export function Chat({ client, encryption, onLogout }: Props) {
     const { room_id } = await client.createRoom({
       name,
       preset: Preset.PrivateChat,
-      invite: invite ? [invite] : undefined,
       initial_state: [{ type: EventType.RoomEncryption, state_key: '', content: { algorithm: 'm.megolm.v1.aes-sha2' } }],
     })
     setSelected(room_id)
+    if (!invite) return
+    try {
+      await client.invite(room_id, invite)
+    } catch (e) {
+      setInviteNotice(describeInviteError(e))
+    }
   }
 
   return (
@@ -73,7 +81,13 @@ export function Chat({ client, encryption, onLogout }: Props) {
         <ul className="rooms">
           {rooms.map((r) => (
             <li key={r.roomId}>
-              <button className={r.roomId === selected ? 'room active' : 'room'} onClick={() => setSelected(r.roomId)}>
+              <button
+                className={r.roomId === selected ? 'room active' : 'room'}
+                onClick={() => {
+                  setSelected(r.roomId)
+                  setInviteNotice(null)
+                }}
+              >
                 <span>{r.name}</span>
                 {r.getMyMembership() === KnownMembership.Invite && <span className="badge">Invitation</span>}
               </button>
@@ -83,6 +97,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
         </ul>
       </aside>
       <section className="conversation">
+        {inviteNotice && <p className="error notice" role="alert">{inviteNotice}</p>}
         {room ? <RoomView client={client} room={room} tick={tick} /> : <p className="empty center">Choisissez une conversation.</p>}
       </section>
     </div>
@@ -91,6 +106,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
 
 function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; tick: number }) {
   const [draft, setDraft] = useState('')
+  const [inviting, setInviting] = useState(false)
   const bottom = useRef<HTMLDivElement>(null)
   const events = room.getLiveTimeline().getEvents()
 
@@ -122,6 +138,14 @@ function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; ti
       <header className="room-header">
         <h2>{room.name}</h2>
         {room.hasEncryptionStateEvent() && <span className="lock" title="Conversation chiffrée">🔒</span>}
+        <button className="link invite" onClick={() => setInviting(true)}>
+          Inviter quelqu’un
+        </button>
+        <InviteMemberDialog
+          open={inviting}
+          onClose={() => setInviting(false)}
+          onInvite={(userId) => client.invite(room.roomId, userId)}
+        />
       </header>
       <div className="timeline">
         {events.filter(isDisplayable).map((ev) => (
