@@ -8,12 +8,11 @@ updates:
     schedule:
       interval: "weekly"
     groups:
-      # Le SDK Matrix et le module de chiffrement (WASM) doivent évoluer ensemble :
-      # groupe dédié, placé avant le groupe générique pour être prioritaire.
+      # Le SDK Matrix a son propre groupe, placé avant le groupe générique pour être
+      # prioritaire. Le module de chiffrement (WASM) suit le SDK : voir « ignore ».
       matrix:
         patterns:
           - "matrix-js-sdk"
-          - "@matrix-org/matrix-sdk-crypto-wasm"
       # Toutes les autres mises à jour mineures et correctifs regroupées ;
       # les majeures restent des PR individuelles.
       minor-and-patch:
@@ -25,6 +24,10 @@ updates:
       # « engines ») : changer de majeure est une décision humaine, faite partout à la fois.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # La version du module de chiffrement est imposée par matrix-js-sdk ; la dépendance
+      # directe n'existe que pour pnpm dev, et un test vérifie qu'elle reste identique à
+      # celle du SDK. À mettre à jour à la main quand le SDK en change.
+      - dependency-name: "@matrix-org/matrix-sdk-crypto-wasm"
 
   # Séquestre (Rust) — une fois par semaine, toutes les mises à jour regroupées.
   - package-ecosystem: "cargo"
