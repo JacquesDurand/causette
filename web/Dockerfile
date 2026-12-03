@@ -21,6 +21,13 @@ RUN pnpm build
 FROM nginxinc/nginx-unprivileged:alpine
 
 COPY --from=build /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Configuration générée au démarrage à partir du modèle (variables d'environnement).
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+# Contrôles exécutés avant la génération : échec si CAUSETTE_CONNECT_SRC est absente ou vide.
+COPY nginx/docker-entrypoint.d/ /docker-entrypoint.d/
+
+# Variable obligatoire au déploiement : CAUSETTE_CONNECT_SRC, liste d'origines séparées par
+# des espaces (homeserver, MAS, séquestre), insérée dans connect-src de la CSP.
+# Ex. : -e CAUSETTE_CONNECT_SRC="https://matrix.exemple.org https://auth.exemple.org https://sequestre.exemple.org"
 
 EXPOSE 8080
