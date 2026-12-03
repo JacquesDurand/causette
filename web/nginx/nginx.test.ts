@@ -31,6 +31,18 @@ describe('05-check-connect-src.sh', () => {
     expect(result.stderr).toContain('ne doit contenir que des adresses')
   })
 
+  it('échoue si la valeur ne contient que des espaces', () => {
+    const result = runCheck('   ')
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('aucune adresse')
+  })
+
+  it('échoue si la valeur contient un retour à la ligne', () => {
+    const result = runCheck('https://matrix.example.org\nhttps://auth.example.org')
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('retour à la ligne')
+  })
+
   it('accepte une liste d\'origines séparées par des espaces', () => {
     const result = runCheck('https://matrix.example.org https://auth.example.org:8443 http://[::1]:8008')
     expect(result.status).toBe(0)
