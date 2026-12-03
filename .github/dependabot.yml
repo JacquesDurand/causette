@@ -20,6 +20,11 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # Les types de Node suivent la version majeure de Node utilisée (CI, Dockerfile,
+      # « engines ») : changer de majeure est une décision humaine, faite partout à la fois.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # Séquestre (Rust) — une fois par semaine, toutes les mises à jour regroupées.
   - package-ecosystem: "cargo"
@@ -31,11 +36,17 @@ updates:
         patterns:
           - "*"
 
-  # Images de base du Dockerfile du séquestre.
+  # Images de base des Dockerfile du séquestre et du client web.
   - package-ecosystem: "docker"
-    directory: "/escrow"
+    directories:
+      - "/escrow"
+      - "/web"
     schedule:
       interval: "weekly"
+    ignore:
+      # Même règle que pour @types/node : la majeure de Node se change à la main.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
 
   # Images de base de la stack de dev (infra/compose.yaml).
   # Écosystème docker-compose : l'écosystème docker ne lit que les Dockerfile/
