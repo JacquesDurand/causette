@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventType, KnownMembership, MsgType, Preset, type MatrixClient, type MatrixEvent, type Room } from 'matrix-js-sdk'
+import { getConfig } from '../matrix/config'
 import type { EncryptionStatus } from '../matrix/encryption'
 import { CreateGroupDialog } from './CreateGroupDialog'
 import { useClientUpdates } from './useClientUpdates'
@@ -14,6 +15,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
   const tick = useClientUpdates(client)
   const [selected, setSelected] = useState<string | null>(null)
   const [creatingGroup, setCreatingGroup] = useState(false)
+  const organization = getConfig().organization
 
   const rooms = useMemo(
     () =>
@@ -40,7 +42,19 @@ export function Chat({ client, encryption, onLogout }: Props) {
     <div className="layout">
       <aside className="sidebar">
         <header>
-          <strong>{client.getUser(client.getSafeUserId())?.displayName ?? client.getSafeUserId()}</strong>
+          <div className="brand">
+            {organization?.logoUrl && (
+              <img
+                className="logo"
+                src={organization.logoUrl}
+                alt={organization.name}
+                onError={(e) => {
+                  e.currentTarget.hidden = true
+                }}
+              />
+            )}
+            <strong>{client.getUser(client.getSafeUserId())?.displayName ?? client.getSafeUserId()}</strong>
+          </div>
           <button className="link" onClick={onLogout}>
             Se déconnecter
           </button>

@@ -14,6 +14,7 @@ type AppState =
 
 export default function App() {
   const [state, setState] = useState<AppState>({ kind: 'loading', message: 'Chargement…' })
+  const organization = getConfig().organization
 
   useEffect(() => {
     let cancelled = false
@@ -65,7 +66,17 @@ export default function App() {
     case 'welcome':
       return (
         <main className="center welcome">
-          <h1>{getConfig().organization?.name ?? APP_NAME}</h1>
+          {organization?.logoUrl && (
+            <img
+              className="logo logo-welcome"
+              src={organization.logoUrl}
+              alt=""
+              onError={(e) => {
+                e.currentTarget.hidden = true
+              }}
+            />
+          )}
+          <h1>{organization?.name ?? APP_NAME}</h1>
           <p className="subtitle">Discutez simplement et en toute confidentialité avec les membres de votre groupe.</p>
           {state.error && <p className="error">{state.error}</p>}
           <button className="primary big" onClick={() => startLogin('login')}>

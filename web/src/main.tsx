@@ -2,13 +2,15 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { APP_NAME, loadConfig } from './matrix/config'
+import { applyTheme } from './ui/theme'
 
 // Pas de StrictMode : il lancerait deux fois l'initialisation du client Matrix
 const root = createRoot(document.getElementById('root')!)
 
 async function start() {
+  let config
   try {
-    await loadConfig()
+    config = await loadConfig()
   } catch (e) {
     console.error(e)
     root.render(
@@ -19,6 +21,7 @@ async function start() {
     )
     return
   }
+  applyTheme(config.theme)
   root.render(<App />)
 }
 
