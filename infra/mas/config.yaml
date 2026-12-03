@@ -35,6 +35,15 @@ passwords:
       algorithm: argon2id
   minimum_complexity: 3
 
+# DEV uniquement : MAS limite par défaut à 3 connexions d'affilée par adresse IP (puis une toutes
+# les 20 s). Les tests de bout en bout (web/e2e) se connectent tous depuis 127.0.0.1.
+# En production, garder une limite : voir l'issue sur les connexions groupées depuis un même local.
+rate_limiting:
+  login:
+    per_ip:
+      burst: 100
+      per_second: 1
+
 account:
   # Pour le dev : inscription libre. Plus tard : sur invitation (registration token).
   password_registration_enabled: true

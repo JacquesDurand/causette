@@ -5,6 +5,8 @@ target/
 
 infra/.secrets/
 infra/data/
+# Versionné malgré un éventuel « *.sql » dans un gitignore global
+!infra/postgres/init.sql
 .env
 .env.*
 *.pem
