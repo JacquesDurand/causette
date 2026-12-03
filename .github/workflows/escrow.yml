@@ -78,7 +78,7 @@ jobs:
           git fetch -q --no-tags --depth=1 origin "+$GITHUB_REF:refs/remotes/origin/ci"
           git checkout -q --detach origin/ci
       - uses: docker/setup-buildx-action@v4
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: escrow
           push: false
