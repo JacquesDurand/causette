@@ -17,8 +17,8 @@ COPY . .
 RUN pnpm build
 
 # --- Étape 2 : serveur statique non privilégié ---
-# nginx-unprivileged : utilisateur non root (uid 101), écoute sur le port 8080.
-FROM nginxinc/nginx-unprivileged:alpine
+# nginx-unprivileged (image maintenue par NGINX) : utilisateur non root (uid 101), écoute sur le port 8080.
+FROM nginx/nginx-unprivileged:alpine
 
 COPY --from=build /app/dist /usr/share/nginx/html
 # Configuration générée au démarrage à partir du modèle (variables d'environnement).
