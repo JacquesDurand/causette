@@ -14,6 +14,7 @@ Sommaire :
 7. [Envoi et réception d'un message chiffré](#7-envoi-et-réception-dun-message-chiffré)
 8. [Cycle de vie de la session](#8-cycle-de-vie-de-la-session)
 9. [Modèle de menace : qui peut lire quoi](#9-modèle-de-menace--qui-peut-lire-quoi)
+10. [Partage de l'historique avec les nouveaux membres](#10-partage-de-lhistorique-avec-les-nouveaux-membres)
 
 ---
 
@@ -287,7 +288,9 @@ sequenceDiagram
 Les sessions Megolm sont partagées **avec les appareils qui existent au moment de l'envoi**. Dans le spike, Alice a écrit avant que Bob ne se soit jamais connecté : Bob n'avait aucun appareil, donc rien à qui envoyer la clé.
 Ses messages suivants, eux, étaient lisibles.
 
-> ⚠️ Piste : MSC4268 (partage de l'historique à l'invitation). L'appareil qui invite transmet les clés des messages passés au nouvel invité. À évaluer dans le SDK.
+La réponse retenue (partage de l'historique à l'invitation, et rattrapage à la première connexion) est décrite au [§10](#10-partage-de-lhistorique-avec-les-nouveaux-membres).
+
+> ⚠️ La session Megolm n'est déposée dans la sauvegarde (étape 8) qu'après un délai aléatoire de 0 à 10 s (`RustBackupManager.maxBackupLoopStartDelayMillis` dans matrix-js-sdk). Un onglet fermé avant ce délai le rattrape à sa prochaine ouverture, mais une **déconnexion** dans ce délai efface la session localement : ces messages deviennent illisibles sur les autres appareils. À corriger en vidant la file de sauvegarde avant le nettoyage (§8). Révélé par les tests de bout en bout.
 
 Côté interface, un message indéchiffrable n'affiche jamais « Unable to decrypt » mais un texte rassurant.
 
@@ -319,7 +322,10 @@ stateDiagram-v2
     Rechargement --> Démarrage
 ```
 
-> ⚠️ La déconnexion ne ferme pas encore la session **navigateur** de MAS. Sur un ordinateur partagé, le suivant pourrait se reconnecter sans mot de passe.
+La déconnexion ne ferme pas la session **navigateur** de MAS : MAS 1.30 n'offre pas de déconnexion déclenchable par l'appli et ignore `prompt=login`. Sur un ordinateur partagé, deux garde-fous (#7) :
+
+- la session MAS du navigateur expire après 5 à 20 min d'inactivité (`experimental.inactive_session_expiration`), sans toucher à la session de l'appli ;
+- l'écran de consentement de MAS est remplacé par « C'est bien vous ? » (`infra/mas/templates/consent.html`), qui montre le compte déjà ouvert et propose « Non, ce n'est pas moi ».
 
 ---
 
@@ -336,5 +342,78 @@ Hypothèse retenue pour le MVP : **l'administrateur de l'instance est de confian
 | **Administrateur de l'instance** | ✅ (en théorie) | ✅ | Il a tout ce qu'il faut. Assumé dans le MVP, à dire clairement aux utilisateurs |
 | Membre exclu d'un groupe | ❌ pour les messages suivants | — | Nouvelle session Megolm après son départ ⚠️ à vérifier |
 | Personne non invitée | ❌ | ❌ | Salons privés, sur invitation |
+| **Nouveau membre invité** | ✅ historique antérieur | ✅ | Choix produit (§10) : partage de l'historique à l'invitation, comme pour un nouvel adhérent qui consulte les archives |
 
 Pour retirer l'administrateur du périmètre de confiance plus tard, il suffira de remplacer `EscrowRecoveryProvider` par un fournisseur dont le secret ne quitte jamais l'utilisateur, par exemple une passkey avec l'extension WebAuthn PRF. Le reste du flux (§4 à §6) ne change pas : c'est le rôle de l'interface `RecoveryProvider`.
+
+---
+
+## 10. Partage de l'historique avec les nouveaux membres
+
+Issues #12 (inviter dans un groupe existant) et #59 (messages envoyés avant la première connexion d'un membre).
+
+### Décision produit
+
+**Un nouveau membre lit l'historique du groupe**, sans réglage pour l'instant. C'est ce qu'attend une association : la personne qui rejoint le groupe « Adhérents » retrouve les échanges passés, comme on consulte des archives.
+
+Ce qu'il faut éviter à tout prix, c'est l'entre-deux : des bulles « Ce message n'est pas encore lisible » font croire à une panne. Un message est donc soit lisible, soit absent, jamais illisible par construction.
+
+> Plus tard, si une association le demande : une case à la création du groupe, « Les nouveaux membres voient les anciens messages », cochée par défaut. Décochée, le groupe passe en `history_visibility: joined` : le serveur n'envoie même pas les messages antérieurs à l'arrivée, et l'interface l'explique (« Vous voyez les messages envoyés depuis votre arrivée »). Utile pour un groupe « Bureau » ou une négociation en cours. Le réglage se fait **par groupe**, pas pour toute l'organisation. Hors périmètre aujourd'hui, mais rien ne doit l'empêcher : le code ci-dessous respecte déjà la visibilité de chaque groupe.
+
+### Le mécanisme : MSC4268, déjà dans le SDK
+
+matrix-js-sdk 45 implémente [MSC4268](https://github.com/matrix-org/matrix-spec-proposals/pull/4268) (partage de l'historique chiffré à l'invitation) :
+
+- **côté invitant**, `client.invite(roomId, userId)` appelle `shareRoomHistoryWithUser` si la visibilité du groupe le permet (`shared`, ce qui est le cas de nos groupes). L'appareil télécharge les clés du groupe depuis la sauvegarde, en construit un « paquet », le chiffre et le dépose sur le serveur de médias, puis envoie la clé du paquet **aux appareils de l'invité** ;
+- **côté invité**, `client.joinRoom` repère automatiquement l'invitant, marque le groupe « en attente d'un paquet » et importe le paquet reçu, **à condition qu'il vienne de l'invitant**. Toujours actif, rien à faire.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A as Appareil d'Alice (invitante)
+    participant S as Synapse
+    participant B as Appareil de Bob (invité)
+
+    A->>S: télécharge les clés du groupe (sauvegarde)
+    A->>A: construit et chiffre le paquet de clés
+    A->>S: dépose le paquet chiffré (médias)
+    A->>S: /keys/query Bob : appareils signés par son identité
+    A->>S: sendToDevice : clé du paquet, une copie par appareil de Bob
+    A->>S: invite Bob
+    B->>S: rejoint le groupe
+    B->>B: groupe « en attente d'un paquet » de la part d'Alice
+    S-->>B: /sync : clé du paquet
+    B->>S: télécharge le paquet, le déchiffre, importe les clés
+    Note over B: historique lisible
+```
+
+### Ce qui manque aujourd'hui
+
+1. **Causette n'utilise pas `client.invite`.** L'invitation se fait dans `createRoom({ invite })`, qui ne déclenche pas le partage, et il n'existe pas d'action pour inviter dans un groupe existant (#12).
+2. **L'invité qui ne s'est jamais connecté ne reçoit rien** (#59). Le paquet part vers les appareils qu'il a *au moment de l'invitation* : s'il n'en a aucun, la clé du paquet n'est envoyée à personne.
+
+### Ce qu'on construit
+
+| Volet | Issue | Quoi |
+|---|---|---|
+| A | #12 | Bouton « Inviter quelqu'un » dans l'en-tête du groupe, qui passe par `client.invite`. À la création, `createRoom` sans `invite`, puis `client.invite` pour chaque personne. |
+| B | #59 | **Rattrapage à l'arrivée** : quand une personne que j'ai invitée rejoint le groupe (événement `m.room.member` → `join`), mon appareil relance `shareRoomHistoryWithUser(roomId, userId)`. Elle a forcément un appareil à ce moment, puisqu'elle a dû se connecter pour cliquer sur « Rejoindre ». Son client attend encore le paquet de l'invitant et l'importe. |
+| C | #59 | **Garde-fou en attendant** : dans un groupe où un membre invité n'a encore aucun appareil, un bandeau prévient l'auteur : « Marie ne s'est pas encore connectée : elle lira ce message quand vous serez tous les deux en ligne. » (texte à affiner une fois B en place). |
+
+Points de conception du volet B :
+
+- **Qui relance ?** Seuls les appareils de **l'invitant** : l'invité n'accepte un paquet que de lui. Si l'invitant n'est pas en ligne au moment de l'arrivée, le rattrapage se fait à sa prochaine ouverture de Causette. Il faut donc traiter les arrivées survenues hors ligne (parcourir les membres arrivés depuis la dernière fois) et retenir les rattrapages déjà faits, pour ne pas renvoyer un paquet à chaque démarrage.
+- **Doublons** : relancer le partage alors que l'invité avait déjà reçu le paquet est sans danger (clés déjà connues).
+- **Visibilité** : ne rien relancer si le groupe n'est pas (ou plus) en `shared`, comme le fait `client.invite`.
+
+### Garanties de sécurité
+
+- La clé du paquet n'est envoyée qu'aux appareils **signés par l'identité de chiffrement de l'invité** (stratégie `identityBasedStrategy`) ; un appareil ajouté par un tiers sans cette signature ne reçoit rien.
+- L'appareil invitant doit lui-même être signé par sa propre identité (vérifié par le SDK avant tout partage). Dans Causette, tous les appareils le sont, grâce au séquestre (§5, §6).
+- Le paquet déposé sur le serveur est chiffré ; le serveur ne voit qu'un fichier opaque.
+- Le modèle de menace (§9) ne change pas : quelqu'un qui connaît le mot de passe de Bob lit déjà tout son historique via le séquestre. Seule la décision produit change : un **nouveau membre** lit désormais les messages antérieurs à son arrivée.
+
+### À vérifier pendant la mise en œuvre
+
+- ⚠️ Combien de temps le client de l'invité reste « en attente d'un paquet » après avoir rejoint (stocké par le crypto Rust via `storeRoomPendingKeyBundle`, durée non documentée) : condition du rattrapage différé quand l'invitant est hors ligne.
+- ⚠️ MSC4268 n'est pas encore dans la spécification Matrix stable : surveiller les changements à chaque montée de matrix-js-sdk. Les tests de bout en bout (`web/e2e`) doivent couvrir les deux scénarios : invitation dans un groupe existant, et membre invité avant sa première connexion.
