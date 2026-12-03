@@ -186,8 +186,8 @@ importers:
   .:
     dependencies:
       '@matrix-org/matrix-sdk-crypto-wasm':
-        specifier: 18.9.2
-        version: 18.9.2
+        specifier: 19.0.1
+        version: 19.0.1
       matrix-js-sdk:
         specifier: ^45.2.0
         version: 45.2.0
@@ -246,6 +246,10 @@ packages:
 
   '@matrix-org/matrix-sdk-crypto-wasm@18.9.2':
     resolution: {integrity: sha512-GHeuSeb5Fj6Wg2+NE/WoLJJs9U3nOzttO+2sj7lOaS5gNBpGIksc48N/Q/kK/Z+Lxh7YMhopB7M8b6HyASXnGQ==}
+    engines: {node: '>= 18'}
+
+  '@matrix-org/matrix-sdk-crypto-wasm@19.0.1':
+    resolution: {integrity: sha512-8KtzFk8xGxUGVVCAK4FWB1poOQoKLzy2Z98iudD7cbaciZ6UIkxivYgMA4/f2z3L0nVSAPiWaBp4mwWv2BBocQ==}
     engines: {node: '>= 18'}
 
   '@oxc-project/types@0.160.0':
@@ -1040,6 +1044,8 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.6.0
 
   '@matrix-org/matrix-sdk-crypto-wasm@18.9.2': {}
+
+  '@matrix-org/matrix-sdk-crypto-wasm@19.0.1': {}
 
   '@oxc-project/types@0.160.0': {}
 
