@@ -8,8 +8,17 @@ export interface MatrixContext {
   recovery: RecoveryKeyManager
 }
 
+export interface StartMatrixClientOptions {
+  /** Appelé dès la création du client, avant l’initialisation du chiffrement. */
+  onClientCreated?: (client: MatrixClient) => void
+}
+
 /** Crée le client, initialise le chiffrement et attend la première synchro. */
-export async function startMatrixClient(session: StoredSession, onSessionLost: () => void): Promise<MatrixContext> {
+export async function startMatrixClient(
+  session: StoredSession,
+  onSessionLost: () => void,
+  options: StartMatrixClientOptions = {},
+): Promise<MatrixContext> {
   let current = session
   // Le fournisseur a besoin du jeton courant (il change à chaque rafraîchissement)
   const recovery = new RecoveryKeyManager(
@@ -43,6 +52,8 @@ export async function startMatrixClient(session: StoredSession, onSessionLost: (
       },
     },
   })
+
+  options.onClientCreated?.(client)
 
   // Jeton révoqué ou rafraîchissement refusé : la session est morte côté serveur
   client.on(HttpApiEvent.SessionLoggedOut, onSessionLost)

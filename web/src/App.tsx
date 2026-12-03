@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MatrixClient } from 'matrix-js-sdk'
 import { completeLogin, isLoginCallback, startLogin } from './matrix/auth'
 import { startMatrixClient } from './matrix/client'
@@ -6,6 +6,8 @@ import { APP_NAME, getConfig } from './matrix/config'
 import { ensureEncryption, type EncryptionStatus } from './matrix/encryption'
 import { loadSession, scheduleWipeAndReload, wipeIfPending } from './matrix/session'
 import { Chat } from './ui/Chat'
+import { OtherTabScreen } from './ui/OtherTabScreen'
+import { useTabLock } from './ui/useTabLock'
 
 type AppState =
   | { kind: 'loading'; message: string }
@@ -14,45 +16,97 @@ type AppState =
 
 export default function App() {
   const [state, setState] = useState<AppState>({ kind: 'loading', message: 'Chargement…' })
+  const clientRef = useRef<MatrixClient | null>(null)
+  const generation = useRef(0)
   const organization = getConfig().organization
 
+  // Appelé par le verrou avant de libérer l'onglet : invalide l'initialisation en cours et arrête le client.
+  const stopClient = useCallback(() => {
+    generation.current += 1
+    clientRef.current?.stopClient()
+    clientRef.current = null
+    setState({ kind: 'loading', message: 'Chargement…' })
+  }, [])
+  const tabs = useTabLock(stopClient)
+
   useEffect(() => {
+    if (tabs.state !== 'active') return
     let cancelled = false
+    const run = ++generation.current
+    const current = () => !cancelled && generation.current === run
+    const show = (next: AppState) => {
+      if (current()) setState(next)
+    }
     ;(async () => {
       try {
         const wiped = await wipeIfPending()
         let session = loadSession()
         if (isLoginCallback()) {
-          setState({ kind: 'loading', message: 'Connexion en cours…' })
+          show({ kind: 'loading', message: 'Connexion en cours…' })
           session = await completeLogin()
         }
         if (!session) {
-          return setState({
+          return show({
             kind: 'welcome',
             error: wiped === 'expired' ? 'Votre session a expiré, merci de vous reconnecter.' : undefined,
           })
         }
 
-        setState({ kind: 'loading', message: 'Récupération de vos conversations…' })
-        const { client, recovery } = await startMatrixClient(session, () => scheduleWipeAndReload('expired'))
+        show({ kind: 'loading', message: 'Récupération de vos conversations…' })
+        if (!current()) return
+        const { client, recovery } = await startMatrixClient(
+          session,
+          () => {
+            if (current()) scheduleWipeAndReload('expired')
+          },
+          { onClientCreated: (c) => (clientRef.current = c) },
+        )
         if (import.meta.env.DEV) Object.assign(window, { mx: client }) // debug console
         const encryption = await ensureEncryption(client, recovery)
-        if (!cancelled) setState({ kind: 'ready', client, encryption })
+        if (!current()) {
+          client.stopClient()
+          if (clientRef.current === client) clientRef.current = null
+          return
+        }
+        setState({ kind: 'ready', client, encryption })
       } catch (e) {
         console.error(e)
-        if (!cancelled) setState({ kind: 'welcome', error: (e as Error).message })
+        if (current()) {
+          clientRef.current?.stopClient()
+          clientRef.current = null
+          setState({ kind: 'welcome', error: (e as Error).message })
+        }
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [tabs.state])
 
   const logout = async (client: MatrixClient) => {
     // Révocation côté serveur au mieux (3 s max), puis nettoyage local garanti
     await Promise.race([client.logout(true).catch((e) => console.warn(e)), new Promise((r) => setTimeout(r, 3000))])
     client.stopClient()
     scheduleWipeAndReload('logout')
+  }
+
+  if (tabs.state === 'starting') {
+    return (
+      <main className="center">
+        <div className="spinner" aria-hidden />
+        <p>Chargement…</p>
+      </main>
+    )
+  }
+
+  if (tabs.state === 'standby' || tabs.state === 'switching') {
+    return (
+      <OtherTabScreen
+        canResume={tabs.canResume}
+        switching={tabs.state === 'switching'}
+        onTakeover={() => void tabs.takeover()}
+      />
+    )
   }
 
   switch (state.kind) {
