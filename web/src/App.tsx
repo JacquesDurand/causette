@@ -1,58 +1,130 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MatrixClient } from 'matrix-js-sdk'
 import { completeLogin, isLoginCallback, startLogin } from './matrix/auth'
-import { startMatrixClient } from './matrix/client'
+import { startMatrixClient, stopMatrixClient } from './matrix/client'
 import { APP_NAME, getConfig } from './matrix/config'
 import { ensureEncryption, type EncryptionStatus } from './matrix/encryption'
 import { loadSession, scheduleWipeAndReload, wipeIfPending } from './matrix/session'
 import { Chat } from './ui/Chat'
+import { OtherTabScreen } from './ui/OtherTabScreen'
+import { UnsupportedBrowserScreen } from './ui/UnsupportedBrowserScreen'
+import { useTabLock } from './ui/useTabLock'
+
+if (import.meta.hot) {
+  import.meta.hot.accept(() => import.meta.hot!.invalidate())
+}
 
 type AppState =
   | { kind: 'loading'; message: string }
   | { kind: 'welcome'; error?: string }
   | { kind: 'ready'; client: MatrixClient; encryption: EncryptionStatus }
 
+interface ClientRun {
+  cancelled: boolean
+  client: MatrixClient | null
+  initialization: Promise<void> | null
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>({ kind: 'loading', message: 'Chargement…' })
+  const runRef = useRef<ClientRun | null>(null)
   const organization = getConfig().organization
 
+  // Le verrou attend l'initialisation et l'arrêt complet avant de laisser un autre onglet démarrer.
+  const stopClient = useCallback(async () => {
+    const run = runRef.current
+    if (!run) return
+    run.cancelled = true
+    runRef.current = null
+    setState({ kind: 'loading', message: 'Chargement…' })
+    await run.initialization
+    const client = run.client
+    run.client = null
+    if (client) await stopMatrixClient(client)
+  }, [])
+  const tabs = useTabLock(stopClient)
+
   useEffect(() => {
-    let cancelled = false
-    ;(async () => {
+    if (tabs.state !== 'active') return
+    const run: ClientRun = { cancelled: false, client: null, initialization: null }
+    runRef.current = run
+    const current = () => !run.cancelled && runRef.current === run
+    const show = (next: AppState) => {
+      if (current()) setState(next)
+    }
+    const initialization = (async () => {
       try {
         const wiped = await wipeIfPending()
         let session = loadSession()
         if (isLoginCallback()) {
-          setState({ kind: 'loading', message: 'Connexion en cours…' })
+          show({ kind: 'loading', message: 'Connexion en cours…' })
           session = await completeLogin()
         }
         if (!session) {
-          return setState({
+          return show({
             kind: 'welcome',
             error: wiped === 'expired' ? 'Votre session a expiré, merci de vous reconnecter.' : undefined,
           })
         }
 
-        setState({ kind: 'loading', message: 'Récupération de vos conversations…' })
-        const { client, recovery } = await startMatrixClient(session, () => scheduleWipeAndReload('expired'))
+        show({ kind: 'loading', message: 'Récupération de vos conversations…' })
+        if (!current()) return
+        const { client, recovery } = await startMatrixClient(
+          session,
+          () => {
+            if (current()) scheduleWipeAndReload('expired')
+          },
+          { onClientCreated: (client) => (run.client = client) },
+        )
+        if (!current()) return
         if (import.meta.env.DEV) Object.assign(window, { mx: client }) // debug console
         const encryption = await ensureEncryption(client, recovery)
-        if (!cancelled) setState({ kind: 'ready', client, encryption })
+        if (!current()) return
+        setState({ kind: 'ready', client, encryption })
       } catch (e) {
         console.error(e)
-        if (!cancelled) setState({ kind: 'welcome', error: (e as Error).message })
+        if (current()) {
+          const client = run.client
+          run.client = null
+          if (client) await stopMatrixClient(client)
+          if (current()) setState({ kind: 'welcome', error: (e as Error).message })
+        }
       }
     })()
+    run.initialization = initialization
     return () => {
-      cancelled = true
+      run.cancelled = true
     }
-  }, [])
+  }, [tabs.state])
 
   const logout = async (client: MatrixClient) => {
     // Révocation côté serveur au mieux (3 s max), puis nettoyage local garanti
     await Promise.race([client.logout(true).catch((e) => console.warn(e)), new Promise((r) => setTimeout(r, 3000))])
     client.stopClient()
     scheduleWipeAndReload('logout')
+  }
+
+  if (tabs.state === 'starting') {
+    return (
+      <main className="center">
+        <div className="spinner" aria-hidden />
+        <p>Chargement…</p>
+      </main>
+    )
+  }
+
+  if (tabs.state === 'unsupported') {
+    return <UnsupportedBrowserScreen />
+  }
+
+  if (tabs.state === 'standby' || tabs.state === 'switching') {
+    return (
+      <OtherTabScreen
+        canResume={tabs.canResume}
+        switching={tabs.state === 'switching'}
+        onTakeover={() => void tabs.takeover()}
+      />
+    )
   }
 
   switch (state.kind) {

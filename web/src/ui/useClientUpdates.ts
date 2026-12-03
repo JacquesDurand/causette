@@ -1,6 +1,10 @@
 import { useEffect, useReducer } from 'react'
 import { ClientEvent, MatrixEventEvent, RoomEvent, type MatrixClient } from 'matrix-js-sdk'
 
+if (import.meta.hot) {
+  import.meta.hot.accept(() => import.meta.hot!.invalidate())
+}
+
 /** Re-rend le composant à chaque changement pertinent côté Matrix (spike : simple et grossier). */
 export function useClientUpdates(client: MatrixClient): number {
   const [tick, bump] = useReducer((n: number) => n + 1, 0)

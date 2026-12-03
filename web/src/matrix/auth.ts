@@ -4,6 +4,10 @@ import { createClient, OAuth2, type ValidatedAuthMetadata } from 'matrix-js-sdk'
 import { APP_NAME, getConfig, REDIRECT_URI } from './config'
 import { saveSession, type StoredSession } from './session'
 
+if (import.meta.hot) {
+  import.meta.hot.accept(() => import.meta.hot!.invalidate())
+}
+
 const PENDING_KEY = 'causette.pendingLogin'
 const clientIdKey = (issuer: string) => `causette.clientId.${issuer}`
 

@@ -3,6 +3,10 @@
 import type { MatrixClient } from 'matrix-js-sdk'
 import type { RecoveryKeyManager } from './recovery'
 
+if (import.meta.hot) {
+  import.meta.hot.accept(() => import.meta.hot!.invalidate())
+}
+
 type CryptoApi = NonNullable<ReturnType<MatrixClient['getCrypto']>>
 
 export type EncryptionStatus =
