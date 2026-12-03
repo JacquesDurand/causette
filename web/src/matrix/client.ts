@@ -12,7 +12,15 @@ export interface MatrixContext {
 export async function startMatrixClient(session: StoredSession, onSessionLost: () => void): Promise<MatrixContext> {
   let current = session
   // Le fournisseur a besoin du jeton courant (il change à chaque rafraîchissement)
-  const recovery = new RecoveryKeyManager(new EscrowRecoveryProvider(() => client.getAccessToken()))
+  const recovery = new RecoveryKeyManager(
+    new EscrowRecoveryProvider(() => client.getAccessToken(), {
+      // Sur 401 du séquestre, on laisse le SDK renouveler le jeton : une requête authentifiée
+      // déclenche son rafraîchissement automatique, et il gère le refresh token à usage unique.
+      refreshAccessToken: async () => {
+        await client.whoami()
+      },
+    }),
+  )
 
   const client = createClient({
     baseUrl: getConfig().homeserverUrl,

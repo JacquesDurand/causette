@@ -9,7 +9,8 @@ function mockFetch(response: Response) {
 }
 
 describe('EscrowRecoveryProvider', () => {
-  const provider = (token: string | null = 'tok') => new EscrowRecoveryProvider(() => token, 'https://escrow.test')
+  const provider = (token: string | null = 'tok') =>
+    new EscrowRecoveryProvider(() => token, { baseUrl: 'https://escrow.test' })
 
   it('envoie la clé en base64 avec le jeton Matrix', async () => {
     const fetch = mockFetch(new Response(null, { status: 204 }))
@@ -50,13 +51,63 @@ describe('EscrowRecoveryProvider', () => {
   it('utilise toujours le jeton courant (il change à chaque rafraîchissement)', async () => {
     const fetch = mockFetch(new Response(null, { status: 404 }))
     let token = 'ancien'
-    const p = new EscrowRecoveryProvider(() => token, 'https://escrow.test')
+    const p = new EscrowRecoveryProvider(() => token, { baseUrl: 'https://escrow.test' })
     await p.load()
     token = 'nouveau'
     fetch.mockResolvedValue(new Response(null, { status: 404 }))
     await p.load()
     const auth = fetch.mock.calls.map(([, init]) => (init?.headers as Record<string, string>).Authorization)
     expect(auth).toEqual(['Bearer ancien', 'Bearer nouveau'])
+  })
+
+  it('relance une seule fois après un 401 et un rafraîchissement', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ key_id: 'kid', key: KEY_B64 }))
+    const refreshAccessToken = vi.fn(async () => {})
+    const p = new EscrowRecoveryProvider(() => 'tok', { baseUrl: 'https://escrow.test', refreshAccessToken })
+
+    const loaded = await p.load()
+
+    expect(loaded?.keyId).toBe('kid')
+    expect(refreshAccessToken).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('échoue si le 401 persiste après le rafraîchissement', async () => {
+    const fetch = mockFetch(new Response(null, { status: 401 }))
+    const refreshAccessToken = vi.fn(async () => {})
+    const p = new EscrowRecoveryProvider(() => 'tok', { baseUrl: 'https://escrow.test', refreshAccessToken })
+
+    await expect(p.load()).rejects.toThrow(/401/)
+    expect(refreshAccessToken).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('réessaie avec le nouveau jeton après rafraîchissement', async () => {
+    let token = 'ancien'
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const p = new EscrowRecoveryProvider(() => token, {
+      baseUrl: 'https://escrow.test',
+      refreshAccessToken: async () => {
+        token = 'nouveau'
+      },
+    })
+
+    await p.save(KEY)
+
+    const auth = fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get('Authorization'))
+    expect(auth).toEqual(['Bearer ancien', 'Bearer nouveau'])
+  })
+
+  it('sans rafraîchissement configuré, un 401 remonte tel quel', async () => {
+    const fetch = mockFetch(new Response(null, { status: 401 }))
+    await expect(provider().save(KEY)).rejects.toThrow(/401/)
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })
 
