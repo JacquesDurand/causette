@@ -7,6 +7,7 @@ import { ensureEncryption, type EncryptionStatus } from './matrix/encryption'
 import { loadSession, scheduleWipeAndReload, wipeIfPending } from './matrix/session'
 import { Chat } from './ui/Chat'
 import { OtherTabScreen } from './ui/OtherTabScreen'
+import { UnsupportedBrowserScreen } from './ui/UnsupportedBrowserScreen'
 import { useTabLock } from './ui/useTabLock'
 
 if (import.meta.hot) {
@@ -110,6 +111,10 @@ export default function App() {
         <p>Chargement…</p>
       </main>
     )
+  }
+
+  if (tabs.state === 'unsupported') {
+    return <UnsupportedBrowserScreen />
   }
 
   if (tabs.state === 'standby' || tabs.state === 'switching') {

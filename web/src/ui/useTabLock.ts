@@ -5,7 +5,7 @@ if (import.meta.hot) {
   import.meta.hot.accept(() => import.meta.hot!.invalidate())
 }
 
-export type TabUiState = 'starting' | 'active' | 'standby' | 'switching'
+export type TabUiState = 'starting' | 'active' | 'standby' | 'switching' | 'unsupported'
 
 export interface TabLockHook {
   state: TabUiState

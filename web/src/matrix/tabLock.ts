@@ -9,7 +9,7 @@ if (import.meta.hot) {
 export const TAB_LOCK_NAME = 'causette.active-tab'
 export const TAB_CHANNEL_NAME = 'causette.tabs'
 
-export type TabRole = 'active' | 'standby'
+export type TabRole = 'active' | 'standby' | 'unsupported'
 
 type TabMessage = { type: 'takeover' } | { type: 'active' }
 
@@ -46,19 +46,12 @@ export interface TabLockController {
   dispose(): Promise<void>
 }
 
-const noopChannel: BroadcastChannelLike = {
-  postMessage() {},
-  close() {},
-  addEventListener() {},
-  removeEventListener() {},
-}
-
 export function createTabLock(options: TabLockOptions): TabLockController {
   const locks = options.locks ?? (navigator.locks as unknown as LockManagerLike | undefined)
   const channel =
     options.channel ??
     (typeof BroadcastChannel === 'undefined'
-      ? noopChannel
+      ? null
       : (new BroadcastChannel(TAB_CHANNEL_NAME) as unknown as BroadcastChannelLike))
 
   let role: TabRole | null = null
@@ -141,12 +134,11 @@ export function createTabLock(options: TabLockOptions): TabLockController {
     async start() {
       if (started) return
       started = true
-      channel.addEventListener('message', onMessage as (event: MessageEvent) => void)
-      if (!locks) {
-        console.warn('Verrou inter-onglets non supporté par ce navigateur.')
-        setRole('active')
+      if (!locks || !channel) {
+        setRole('unsupported')
         return
       }
+      channel.addEventListener('message', onMessage as (event: MessageEvent) => void)
       const acquired = await acquire(true)
       if (closed) {
         freeLock()
@@ -156,7 +148,7 @@ export function createTabLock(options: TabLockOptions): TabLockController {
     },
 
     async takeover() {
-      if (role === 'active' || closed) return
+      if (role === 'active' || role === 'unsupported' || closed || !locks || !channel) return
       channel.postMessage({ type: 'takeover' } satisfies TabMessage)
       pending?.abort()
       const controller = new AbortController()
@@ -174,7 +166,7 @@ export function createTabLock(options: TabLockOptions): TabLockController {
     },
 
     async isAvailable() {
-      if (!locks) return true
+      if (!locks || !channel) return false
       const { held } = await locks.query()
       return !held.some((lock) => lock.name === TAB_LOCK_NAME)
     },
@@ -187,8 +179,8 @@ export function createTabLock(options: TabLockOptions): TabLockController {
       closed = true
       pending?.abort()
       pending = null
-      channel.removeEventListener('message', onMessage as (event: MessageEvent) => void)
-      channel.close()
+      channel?.removeEventListener('message', onMessage as (event: MessageEvent) => void)
+      channel?.close()
       try {
         await yieldLock()
       } catch {
