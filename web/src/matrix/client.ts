@@ -4,6 +4,10 @@ import { EscrowRecoveryProvider, RecoveryKeyManager } from './recovery'
 import { createTokenRefreshCoordinator, type TokenRefreshCoordinator } from './refreshCoordinator'
 import { saveSession, type StoredSession } from './session'
 
+if (import.meta.hot) {
+  import.meta.hot.accept(() => import.meta.hot!.invalidate())
+}
+
 const refreshCoordinators = new WeakMap<MatrixClient, TokenRefreshCoordinator>()
 
 export interface MatrixContext {

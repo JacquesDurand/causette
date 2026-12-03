@@ -9,34 +9,45 @@ import { Chat } from './ui/Chat'
 import { OtherTabScreen } from './ui/OtherTabScreen'
 import { useTabLock } from './ui/useTabLock'
 
+if (import.meta.hot) {
+  import.meta.hot.accept(() => import.meta.hot!.invalidate())
+}
+
 type AppState =
   | { kind: 'loading'; message: string }
   | { kind: 'welcome'; error?: string }
   | { kind: 'ready'; client: MatrixClient; encryption: EncryptionStatus }
 
+interface ClientRun {
+  cancelled: boolean
+  client: MatrixClient | null
+  initialization: Promise<void> | null
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>({ kind: 'loading', message: 'Chargement…' })
-  const clientRef = useRef<MatrixClient | null>(null)
-  const initializationRef = useRef<Promise<void> | null>(null)
-  const generation = useRef(0)
+  const runRef = useRef<ClientRun | null>(null)
   const organization = getConfig().organization
 
   // Le verrou attend l'initialisation et l'arrêt complet avant de laisser un autre onglet démarrer.
   const stopClient = useCallback(async () => {
-    generation.current += 1
+    const run = runRef.current
+    if (!run) return
+    run.cancelled = true
+    runRef.current = null
     setState({ kind: 'loading', message: 'Chargement…' })
-    await initializationRef.current
-    const client = clientRef.current
-    clientRef.current = null
+    await run.initialization
+    const client = run.client
+    run.client = null
     if (client) await stopMatrixClient(client)
   }, [])
   const tabs = useTabLock(stopClient)
 
   useEffect(() => {
     if (tabs.state !== 'active') return
-    let cancelled = false
-    const run = ++generation.current
-    const current = () => !cancelled && generation.current === run
+    const run: ClientRun = { cancelled: false, client: null, initialization: null }
+    runRef.current = run
+    const current = () => !run.cancelled && runRef.current === run
     const show = (next: AppState) => {
       if (current()) setState(next)
     }
@@ -62,7 +73,7 @@ export default function App() {
           () => {
             if (current()) scheduleWipeAndReload('expired')
           },
-          { onClientCreated: (c) => (clientRef.current = c) },
+          { onClientCreated: (client) => (run.client = client) },
         )
         if (!current()) return
         if (import.meta.env.DEV) Object.assign(window, { mx: client }) // debug console
@@ -72,19 +83,16 @@ export default function App() {
       } catch (e) {
         console.error(e)
         if (current()) {
-          const client = clientRef.current
-          clientRef.current = null
+          const client = run.client
+          run.client = null
           if (client) await stopMatrixClient(client)
           if (current()) setState({ kind: 'welcome', error: (e as Error).message })
         }
       }
     })()
-    initializationRef.current = initialization
-    void initialization.then(() => {
-      if (initializationRef.current === initialization) initializationRef.current = null
-    })
+    run.initialization = initialization
     return () => {
-      cancelled = true
+      run.cancelled = true
     }
   }, [tabs.state])
 

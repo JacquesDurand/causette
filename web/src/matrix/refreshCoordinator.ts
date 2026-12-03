@@ -1,6 +1,10 @@
 // Suit les rafraîchissements OAuth pour ne pas libérer le verrou inter-onglets tant que
 // les nouveaux jetons à usage unique ne sont pas enregistrés.
 
+if (import.meta.hot) {
+  import.meta.hot.accept(() => import.meta.hot!.invalidate())
+}
+
 export interface TokenRefreshCoordinator {
   fetchFn: typeof globalThis.fetch
   /** Interdit les nouveaux rafraîchissements et attend ceux déjà partis. */

@@ -21,7 +21,7 @@ export function OtherTabScreen({ canResume, switching, onTakeover }: Props) {
         />
       )}
       <h1>{organization?.name ?? APP_NAME}</h1>
-      <p className="subtitle">Causette est déjà ouvert dans un autre onglet.</p>
+      {!canResume && <p className="subtitle">Causette est déjà ouvert dans un autre onglet.</p>}
       {canResume && <p>L’autre onglet a été fermé. Vous pouvez reprendre ici.</p>}
       {switching ? (
         <>

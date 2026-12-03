@@ -10,6 +10,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const tabLock = vi.hoisted(() => ({
   onBeforeRelease: undefined as undefined | (() => void | Promise<void>),
+  state: 'active' as 'starting' | 'active' | 'standby' | 'switching',
 }))
 
 vi.mock('./matrix/auth', () => ({
@@ -35,7 +36,7 @@ vi.mock('./ui/Chat', () => ({ Chat: () => null }))
 vi.mock('./ui/useTabLock', () => ({
   useTabLock: (onBeforeRelease: () => void | Promise<void>) => {
     tabLock.onBeforeRelease = onBeforeRelease
-    return { state: 'active', canResume: false, takeover: vi.fn() }
+    return { state: tabLock.state, canResume: false, takeover: vi.fn() }
   },
 }))
 
@@ -55,6 +56,7 @@ beforeEach(() => {
   vi.mocked(stopMatrixClient).mockImplementation(async (client) => client.stopClient())
   vi.mocked(ensureEncryption).mockReset()
   tabLock.onBeforeRelease = undefined
+  tabLock.state = 'active'
 })
 
 afterEach(() => {
@@ -95,6 +97,47 @@ describe('cycle de vie du client inter-onglets', () => {
 
     expect(ensureEncryption).not.toHaveBeenCalled()
     expect(stopMatrixClient).toHaveBeenCalledWith(client)
+  })
+
+  it('un nettoyage obsolète ne peut pas arrêter le client démarré ensuite', async () => {
+    const firstClient = { stopClient: vi.fn() } as unknown as MatrixClient
+    const secondClient = { stopClient: vi.fn() } as unknown as MatrixClient
+    const firstStarting = deferred<Awaited<ReturnType<typeof startMatrixClient>>>()
+    vi.mocked(startMatrixClient)
+      .mockImplementationOnce((_session, _onSessionLost, options) => {
+        options?.onClientCreated?.(firstClient)
+        return firstStarting.promise
+      })
+      .mockImplementationOnce(async (_session, _onSessionLost, options) => {
+        options?.onClientCreated?.(secondClient)
+        return { client: secondClient, recovery: {} as never }
+      })
+    await renderApp()
+
+    let release = Promise.resolve()
+    act(() => {
+      release = Promise.resolve(tabLock.onBeforeRelease!())
+    })
+    await act(async () => {
+      tabLock.state = 'standby'
+      root.render(<App />)
+    })
+    await act(async () => {
+      tabLock.state = 'active'
+      root.render(<App />)
+      await Promise.resolve()
+    })
+    expect(startMatrixClient).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      firstStarting.resolve({ client: firstClient, recovery: {} as never })
+      await release
+    })
+
+    expect(stopMatrixClient).toHaveBeenCalledWith(firstClient)
+    expect(stopMatrixClient).not.toHaveBeenCalledWith(secondClient)
+    expect(firstClient.stopClient).toHaveBeenCalledOnce()
+    expect(secondClient.stopClient).not.toHaveBeenCalled()
   })
 
   it('attend la fin du chiffrement en cours avant d’arrêter le client et libérer', async () => {

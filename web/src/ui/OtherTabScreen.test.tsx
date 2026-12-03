@@ -58,6 +58,7 @@ describe('OtherTabScreen', () => {
     render({ canResume: true })
 
     expect(container.textContent).toContain('L’autre onglet a été fermé. Vous pouvez reprendre ici.')
+    expect(container.textContent).not.toContain('Causette est déjà ouvert dans un autre onglet.')
     expect(container.querySelector('button')).not.toBeNull()
   })
 

@@ -2,6 +2,10 @@
 // Le verrou exclusif `navigator.locks` est tenu tant que l'onglet vit. La bascule passe par
 // `BroadcastChannel` : l'onglet actif arrête son client, puis libère le verrou.
 
+if (import.meta.hot) {
+  import.meta.hot.accept(() => import.meta.hot!.invalidate())
+}
+
 export const TAB_LOCK_NAME = 'causette.active-tab'
 export const TAB_CHANNEL_NAME = 'causette.tabs'
 

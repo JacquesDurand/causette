@@ -29,53 +29,49 @@ function mount(onBeforeRelease: () => void | Promise<void>): Root {
 }
 
 describe('useTabLock', () => {
-  it('fait attendre le nouvel effet HMR jusqu’à l’arrêt du client de l’ancien effet', async () => {
-    const starts: Array<ReturnType<typeof vi.fn>> = []
-    createLock.mockImplementation((options: TabLockOptions) => {
-      let role: TabRole | null = null
-      const start = vi.fn(async () => {
-        role = 'active'
-        options.onRoleChange('active')
-      })
-      starts.push(start)
-      const controller: TabLockController = {
-        get role() {
-          return role
-        },
-        start,
-        takeover: vi.fn(),
-        release: vi.fn(),
-        isAvailable: vi.fn(),
-        dispose: vi.fn(async () => {
-          await options.onBeforeRelease()
-        }),
-      }
-      return controller
-    })
+  it('attend l’arrêt du client pour libérer le verrou au démontage', async () => {
     let finishStop: () => void = () => {}
-    const firstStop = vi.fn(
+    let disposed = false
+    const stop = vi.fn(
       () =>
         new Promise<void>((resolve) => {
           finishStop = resolve
         }),
     )
+    const dispose = vi.fn(async (options: TabLockOptions) => {
+      await options.onBeforeRelease()
+      disposed = true
+    })
+    createLock.mockImplementation((options: TabLockOptions) => {
+      let role: TabRole | null = null
+      const controller: TabLockController = {
+        get role() {
+          return role
+        },
+        start: vi.fn(async () => {
+          role = 'active'
+          options.onRoleChange('active')
+        }),
+        takeover: vi.fn(),
+        release: vi.fn(),
+        isAvailable: vi.fn(),
+        dispose: () => dispose(options),
+      }
+      return controller
+    })
 
-    const first = mount(firstStop)
+    const root = mount(stop)
     await act(async () => Promise.resolve())
-    expect(starts[0]).toHaveBeenCalledOnce()
+    act(() => root.unmount())
+    roots.delete(root)
 
-    act(() => first.unmount())
-    roots.delete(first)
-    expect(firstStop).toHaveBeenCalledOnce()
-
-    mount(vi.fn())
-    await act(async () => Promise.resolve())
-    expect(starts).toHaveLength(2)
-    expect(starts[1]).not.toHaveBeenCalled()
+    expect(stop).toHaveBeenCalledOnce()
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(disposed).toBe(false)
 
     finishStop()
     await act(async () => Promise.resolve())
     await act(async () => Promise.resolve())
-    expect(starts[1]).toHaveBeenCalledOnce()
+    expect(disposed).toBe(true)
   })
 })

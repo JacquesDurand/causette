@@ -5,6 +5,10 @@ import type { EncryptionStatus } from '../matrix/encryption'
 import { CreateGroupDialog } from './CreateGroupDialog'
 import { useClientUpdates } from './useClientUpdates'
 
+if (import.meta.hot) {
+  import.meta.hot.accept(() => import.meta.hot!.invalidate())
+}
+
 interface Props {
   client: MatrixClient
   encryption: EncryptionStatus
