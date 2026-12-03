@@ -56,7 +56,7 @@ jobs:
 
       # Labels OCI (source, révision, date) ; les tags sont posés par le job merge.
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/causette-${{ matrix.image }}
 
@@ -119,7 +119,7 @@ jobs:
       - uses: docker/setup-buildx-action@v4
 
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/causette-${{ matrix.image }}
           tags: |
