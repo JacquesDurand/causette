@@ -11,5 +11,6 @@ export default defineConfig({
     environment: 'happy-dom',
     setupFiles: ['fake-indexeddb/auto'],
     restoreMocks: true,
+    css: true,
   },
 })
