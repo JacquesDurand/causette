@@ -19,24 +19,42 @@ const b64 = {
   decode: (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)),
 }
 
+/** Options du séquestre. */
+export interface EscrowRecoveryProviderOptions {
+  baseUrl?: string
+  /**
+   * Force le rafraîchissement du jeton d'accès via le SDK.
+   * Appelé au plus une fois quand le séquestre répond 401, avant une seule relance.
+   */
+  refreshAccessToken?: () => Promise<void>
+}
+
 /** Séquestre sur l'instance, authentifié par le jeton d'accès Matrix. */
 export class EscrowRecoveryProvider implements RecoveryProvider {
   private getAccessToken: () => string | null
+  private refreshAccessToken?: () => Promise<void>
   private baseUrl: string
 
-  constructor(getAccessToken: () => string | null, baseUrl = getConfig().escrowUrl) {
+  constructor(getAccessToken: () => string | null, options: EscrowRecoveryProviderOptions = {}) {
     this.getAccessToken = getAccessToken
-    this.baseUrl = baseUrl
+    this.refreshAccessToken = options.refreshAccessToken
+    this.baseUrl = options.baseUrl ?? getConfig().escrowUrl
   }
 
-  private async request(method: 'GET' | 'PUT', body?: unknown): Promise<Response> {
+  private async request(method: 'GET' | 'PUT', body?: unknown, retried = false): Promise<Response> {
     const token = this.getAccessToken()
     if (!token) throw new Error('Pas de session active')
-    return fetch(`${this.baseUrl}/v1/recovery-key`, {
+    const res = await fetch(`${this.baseUrl}/v1/recovery-key`, {
       method,
       headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     })
+    // Jeton expiré : on laisse le SDK le rafraîchir, puis on relance une seule fois.
+    if (res.status === 401 && !retried && this.refreshAccessToken) {
+      await this.refreshAccessToken()
+      return this.request(method, body, true)
+    }
+    return res
   }
 
   async save({ keyId, key }: RecoveryKey): Promise<void> {
