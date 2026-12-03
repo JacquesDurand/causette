@@ -1,0 +1,82 @@
+{#
+Copyright 2024, 2025 New Vector Ltd.
+Copyright 2022-2024 The Matrix.org Foundation C.I.C.
+
+SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial
+Please see LICENSE files in the repository root for full details.
+
+Version modifiée pour Causette (issues #7 et #8) : templates/pages/consent.html de MAS 1.30.0.
+MAS affiche cet écran à chaque connexion tant que sa session de navigateur est ouverte, sans
+pouvoir le sauter ni redemander le mot de passe (prompt=login et max_age ignorés). On le
+transforme donc en « C'est bien vous ? » : sur un ordinateur partagé, c'est ici que la personne
+suivante voit le compte déjà ouvert et peut en changer.
+Textes en français, en dur : Causette ne s'adresse qu'à un public francophone.
+À revoir à chaque montée de version de MAS (voir infra/mas/Dockerfile).
+-#}
+
+{% set consent_page = true %}
+
+{% extends "base.html" %}
+
+{% block content %}
+  {% set client_display_name = client.client_name or client.client_id %}
+
+  <header class="page-heading">
+    <div class="header">
+      <h1 class="title">C’est bien vous ?</h1>
+      <p class="text">Vous allez entrer dans {{ client_display_name }} avec ce compte :</p>
+    </div>
+  </header>
+
+  {# Garde-fou repris de MAS : un client qui demanderait des droits sensibles les verrait listés. #}
+  {% call(scopes) scope.unsafe_scopes(scopes=grant.scope.split(" ")) %}
+    {% if scopes is not empty %}
+      <section class="flex flex-col gap-3">
+        <p class="text-center cpd-text-body-md-regular">
+          {{ _('mas.consent.scope_list_preface', client_name=client_display_name) }}
+        </p>
+        <div class="consent-scope-list">
+          {{ scope.list(scopes=scopes) }}
+        </div>
+      </section>
+    {% endif %}
+  {% endcall %}
+
+  {% set initial -%}
+    {%- if matrix_user.display_name -%}
+      {{- matrix_user.display_name[0] | upper -}}
+    {%- else -%}
+      {{- matrix_user.mxid[1] | upper -}}
+    {%- endif -%}
+  {%- endset %}
+
+  <section class="flex items-center p-4 gap-4 border border-[var(--cpd-color-gray-400)] rounded-xl">
+    <div class="avatar-placeholder" data-color="{{ matrix_user.mxid | id_color_hash }}">{{ initial }}</div>
+    <div class="flex flex-col">
+      <div class="text-primary cpd-text-body-lg-semibold">{{ matrix_user.display_name or current_session.user.username }}</div>
+      <div class="text-secondary cpd-text-body-md-regular">{{ current_session.user.username }}</div>
+    </div>
+  </section>
+
+  <section class="flex flex-col gap-6">
+    <form method="POST" class="cpd-form-root">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}" />
+      {{ button.button(text="Oui, c’est moi") }}
+    </form>
+
+    {# Ferme la session MAS de ce navigateur puis reprend la connexion : les identifiants sont redemandés. #}
+    {% call logout.button(csrf_token=csrf_token, post_logout_action=action) %}
+      <button type="submit" class="cpd-button primary" data-kind="secondary" data-size="lg">
+        Non, ce n’est pas moi
+      </button>
+    {% endcall %}
+
+    {{ back_to_client.link(
+      text="Annuler",
+      kind="tertiary",
+      uri=grant.redirect_uri,
+      mode=grant.response_mode,
+      params=dict(error="access_denied", state=grant.state)
+    ) }}
+  </section>
+{% endblock content %}

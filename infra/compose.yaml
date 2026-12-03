@@ -21,7 +21,8 @@ services:
 
   mas:
     restart: unless-stopped
-    image: ghcr.io/element-hq/matrix-authentication-service:latest
+    # Image officielle + écran « C'est bien vous ? » (voir mas/Dockerfile)
+    build: ./mas
     command: ["server", "--config", "/config/config.yaml", "--config", "/secrets/mas-secrets.yaml"]
     volumes:
       - ./mas/config.yaml:/config/config.yaml:ro
