@@ -44,6 +44,8 @@ updates:
     directories:
       - "/escrow"
       - "/web"
+      # Image MAS dérivée : le modèle infra/mas/templates/consent.html est à revoir à chaque montée.
+      - "/infra/mas"
     schedule:
       interval: "weekly"
     ignore:

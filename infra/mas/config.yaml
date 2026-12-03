@@ -52,3 +52,15 @@ policy:
       # Autorise http://localhost en redirect URI (dev uniquement)
       allow_insecure_uris: true
       allow_host_mismatch: true
+
+# Session MAS du navigateur courte (issue #7) : sur un ordinateur partagé, la personne suivante
+# doit ressaisir un mot de passe. MAS ignore prompt=login, c'est le seul levier côté serveur.
+# Seules les sessions de navigateur expirent ; la session de l'appli (OAuth) n'est pas touchée.
+# Section « experimental » de MAS : à revérifier à chaque montée de version.
+experimental:
+  inactive_session_expiration:
+    # La tâche de MAS passe toutes les 15 min : expiration effective entre 5 et 20 min.
+    ttl: 300 # secondes d'inactivité
+    expire_user_sessions: true
+    expire_oauth_sessions: false
+    expire_compat_sessions: false
