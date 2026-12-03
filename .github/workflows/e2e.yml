@@ -1,0 +1,84 @@
+name: e2e
+
+# Parcours critiques de bout en bout (web/e2e, Playwright) contre la vraie stack :
+# Postgres, Synapse, MAS, séquestre et l'image web (nginx). Pas (encore) exigé par la
+# protection de main : à rendre obligatoire une fois stable.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      # actions/checkout ne gère pas les dépôts SHA-256 : il initialise un dépôt SHA-1
+      # et ne trouve pas nos commits. Dépôt public, pas besoin d'authentification.
+      - name: Checkout (dépôt SHA-256)
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --no-tags --depth=1 origin "+$GITHUB_REF:refs/remotes/origin/ci"
+          git checkout -q --detach origin/ci
+
+      - name: Secrets et clé de signature Synapse (jetables)
+        working-directory: infra
+        run: |
+          ./setup.sh
+          docker run --rm -v ./synapse:/config:ro -v ./data/synapse:/data -v ./.secrets:/secrets:ro \
+            --entrypoint sh ghcr.io/element-hq/synapse:latest \
+            -c "chown 991:991 /data && python -m synapse.app.homeserver --generate-keys -c /config/homeserver.yaml && chown -R 991:991 /data"
+
+      - name: Démarrer la stack
+        working-directory: infra
+        run: |
+          docker compose up -d --build --wait
+          for url in http://localhost:8008/_matrix/client/versions \
+                     http://localhost:8080/.well-known/openid-configuration \
+                     http://localhost:8081/config.json; do
+            timeout 120 sh -c "until curl -fsS -o /dev/null $url; do sleep 2; done" || {
+              echo "Service indisponible : $url"; docker compose logs; exit 1; }
+          done
+
+      # Version de pnpm lue dans le champ packageManager de web/package.json
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Dépendances et navigateur
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Tests de bout en bout
+        working-directory: web
+        run: pnpm test:e2e
+
+      - name: Journaux de la stack (en cas d'échec)
+        if: failure()
+        working-directory: infra
+        run: docker compose logs --no-color --tail 200
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
+          retention-days: 7
