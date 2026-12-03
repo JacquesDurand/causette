@@ -54,34 +54,6 @@ export async function expectNoCryptoJargon(page: Page): Promise<void> {
   )
 }
 
-/**
- * Attend que la sauvegarde de clés de l'utilisateur connecté sur `page` contienne au moins
- * `sessions` sessions, en interrogeant l'API Matrix avec son jeton.
- * matrix-js-sdk n'envoie les clés à la sauvegarde qu'après un délai aléatoire (jusqu'à 10 s,
- * `RustBackupManager.maxBackupLoopStartDelayMillis`) : fermer le navigateur avant fait perdre ces
- * clés aux futurs appareils (voir l'issue dédiée).
- */
-export async function waitForKeyBackup(page: Page, sessions: number): Promise<void> {
-  await expect
-    .poll(
-      () =>
-        page.evaluate(async () => {
-          const session = JSON.parse(localStorage.getItem('causette.session') ?? '{}') as { accessToken?: string }
-          const { homeserverUrl } = (await (await fetch('/config.json')).json()) as { homeserverUrl: string }
-          const headers = { Authorization: `Bearer ${session.accessToken}` }
-          const version = await fetch(`${homeserverUrl}/_matrix/client/v3/room_keys/version`, { headers })
-          if (!version.ok) return 0
-          const { version: v } = (await version.json()) as { version: string }
-          const keys = await fetch(`${homeserverUrl}/_matrix/client/v3/room_keys/keys?version=${v}`, { headers })
-          if (!keys.ok) return 0
-          const { rooms } = (await keys.json()) as { rooms: Record<string, { sessions: object }> }
-          return Object.values(rooms).reduce((n, r) => n + Object.keys(r.sessions).length, 0)
-        }),
-      { timeout: 30_000, message: `sauvegarde de clés avec au moins ${sessions} session(s)` },
-    )
-    .toBeGreaterThanOrEqual(sessions)
-}
-
 /** Ouvre un groupe de la barre latérale. */
 export async function openGroup(page: Page, name: string): Promise<void> {
   await page.locator('aside').getByText(name, { exact: true }).click()

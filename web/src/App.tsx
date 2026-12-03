@@ -3,8 +3,8 @@ import type { MatrixClient } from 'matrix-js-sdk'
 import { completeLogin, isLoginCallback, startLogin } from './matrix/auth'
 import { startMatrixClient, stopMatrixClient } from './matrix/client'
 import { APP_NAME, getConfig } from './matrix/config'
-import { ensureEncryption, type EncryptionStatus } from './matrix/encryption'
-import { loadSession, scheduleWipeAndReload, wipeIfPending } from './matrix/session'
+import { ensureEncryption, waitForKeyBackup, type EncryptionStatus } from './matrix/encryption'
+import { loadSession, scheduleWipeAndReload, wipeIfPending, type WipeReason } from './matrix/session'
 import { Chat } from './ui/Chat'
 import { OtherTabScreen } from './ui/OtherTabScreen'
 import { UnsupportedBrowserScreen } from './ui/UnsupportedBrowserScreen'
@@ -28,6 +28,7 @@ interface ClientRun {
 export default function App() {
   const [state, setState] = useState<AppState>({ kind: 'loading', message: 'Chargement…' })
   const runRef = useRef<ClientRun | null>(null)
+  const closingRef = useRef(false)
   const organization = getConfig().organization
 
   // Le verrou attend l'initialisation et l'arrêt complet avant de laisser un autre onglet démarrer.
@@ -44,11 +45,27 @@ export default function App() {
   }, [])
   const tabs = useTabLock(stopClient)
 
+  const closeSession = useCallback(async (client: MatrixClient, reason: WipeReason) => {
+    if (closingRef.current) return
+    closingRef.current = true
+    setState({ kind: 'loading', message: 'Déconnexion…' })
+
+    // Les dernières sessions Megolm doivent partir avant la révocation et l'effacement local.
+    await waitForKeyBackup(client)
+    if (reason === 'logout') {
+      // Révocation côté serveur au mieux (3 s max), puis nettoyage local garanti.
+      await Promise.race([client.logout(true).catch((e) => console.warn(e)), new Promise((r) => setTimeout(r, 3000))])
+    }
+    client.stopClient()
+    scheduleWipeAndReload(reason)
+  }, [])
+
   useEffect(() => {
     if (tabs.state !== 'active') return
+    closingRef.current = false
     const run: ClientRun = { cancelled: false, client: null, initialization: null }
     runRef.current = run
-    const current = () => !run.cancelled && runRef.current === run
+    const current = () => !closingRef.current && !run.cancelled && runRef.current === run
     const show = (next: AppState) => {
       if (current()) setState(next)
     }
@@ -72,7 +89,10 @@ export default function App() {
         const { client, recovery } = await startMatrixClient(
           session,
           () => {
-            if (current()) scheduleWipeAndReload('expired')
+            if (!current()) return
+            const client = run.client
+            if (client) void closeSession(client, 'expired')
+            else scheduleWipeAndReload('expired')
           },
           { onClientCreated: (client) => (run.client = client) },
         )
@@ -95,14 +115,7 @@ export default function App() {
     return () => {
       run.cancelled = true
     }
-  }, [tabs.state])
-
-  const logout = async (client: MatrixClient) => {
-    // Révocation côté serveur au mieux (3 s max), puis nettoyage local garanti
-    await Promise.race([client.logout(true).catch((e) => console.warn(e)), new Promise((r) => setTimeout(r, 3000))])
-    client.stopClient()
-    scheduleWipeAndReload('logout')
-  }
+  }, [tabs.state, closeSession])
 
   if (tabs.state === 'starting') {
     return (
@@ -160,6 +173,6 @@ export default function App() {
         </main>
       )
     case 'ready':
-      return <Chat client={state.client} encryption={state.encryption} onLogout={() => logout(state.client)} />
+      return <Chat client={state.client} encryption={state.encryption} onLogout={() => closeSession(state.client, 'logout')} />
   }
 }
