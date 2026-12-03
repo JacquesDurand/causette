@@ -20,28 +20,41 @@ afterEach(() => {
   container.remove()
 })
 
-const room = {
-  roomId: '!bureau:test',
-  name: 'Bureau',
-  getMyMembership: () => 'join',
-  getLiveTimeline: () => ({ getEvents: () => [] }),
-  getLastActiveTimestamp: () => 0,
-  hasEncryptionStateEvent: () => true,
-  getMember: () => undefined,
-} as unknown as Room
+function fakeRoom(roomId: string, name: string) {
+  return {
+    roomId,
+    name,
+    getMyMembership: () => 'join',
+    getLiveTimeline: () => ({ getEvents: () => [] }),
+    getLastActiveTimestamp: () => 0,
+    hasEncryptionStateEvent: () => true,
+    getMember: () => undefined,
+  } as unknown as Room
+}
 
 function fakeClient() {
+  const listeners = new Set<() => void>()
+  const rooms = new Map<string, Room>([['!bureau:test', fakeRoom('!bureau:test', 'Bureau')]])
+  let created = 0
   return {
-    on: vi.fn(),
-    off: vi.fn(),
-    getRooms: () => [room],
-    getRoom: () => room,
+    on: vi.fn((_event: unknown, listener: () => void) => {
+      listeners.add(listener)
+    }),
+    off: vi.fn((_event: unknown, listener: () => void) => {
+      listeners.delete(listener)
+    }),
+    getRooms: () => [...rooms.values()],
+    getRoom: (roomId: string) => rooms.get(roomId) ?? null,
     getUser: () => undefined,
     getSafeUserId: () => '@alice:test',
     getUserId: () => '@alice:test',
-    createRoom: vi.fn<(options: { invite?: unknown }) => Promise<{ room_id: string }>>(async () => ({
-      room_id: '!nouveau:test',
-    })),
+    createRoom: vi.fn<(options: { name: string; invite?: unknown }) => Promise<{ room_id: string }>>(async ({ name }) => {
+      created += 1
+      const roomId = `!nouveau${created}:test`
+      rooms.set(roomId, fakeRoom(roomId, name))
+      listeners.forEach((listener) => listener())
+      return { room_id: roomId }
+    }),
     invite: vi.fn<(roomId: string, userId: string) => Promise<unknown>>(async () => ({})),
   }
 }
@@ -84,6 +97,23 @@ function alertText() {
   return container.querySelector('[role="alert"]')?.textContent ?? null
 }
 
+function deferred() {
+  let reject!: (reason: unknown) => void
+  let resolve!: (value: unknown) => void
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+async function createGroupWithInvite(name: string, invite: string) {
+  await clickButton('+ Nouveau groupe')
+  changeValue(container.querySelector<HTMLInputElement>('#create-group-name')!, name)
+  changeValue(container.querySelector<HTMLInputElement>('#create-group-invite')!, invite)
+  await submitForm('#create-group-name')
+}
+
 describe('Chat : invitations', () => {
   it('invite une personne dans un groupe existant via client.invite', async () => {
     const client = fakeClient()
@@ -121,7 +151,7 @@ describe('Chat : invitations', () => {
     await submitForm('#create-group-name')
 
     expect(client.createRoom.mock.calls[0][0]).not.toHaveProperty('invite')
-    expect(client.invite).toHaveBeenCalledWith('!nouveau:test', '@bob:test')
+    expect(client.invite).toHaveBeenCalledWith('!nouveau1:test', '@bob:test')
   })
 
   it('affiche le message d’erreur quand l’invitation échoue à la création', async () => {
@@ -137,7 +167,7 @@ describe('Chat : invitations', () => {
     expect(alertText()).toBe('Personne ne correspond à cet identifiant.')
   })
 
-  it('efface l’erreur précédente quand on crée un groupe sans invitation', async () => {
+  it('n’affiche pas l’erreur d’un groupe précédent quand on crée un groupe sans invitation', async () => {
     const client = fakeClient()
     client.invite.mockImplementation(() => Promise.reject({ errcode: 'M_NOT_FOUND' }))
     await renderChat(client)
@@ -155,23 +185,41 @@ describe('Chat : invitations', () => {
     expect(alertText()).toBeNull()
   })
 
-  it('efface l’erreur précédente après une invitation réussie à la création suivante', async () => {
+  it('n’affiche pas le bandeau d’un groupe quand on ouvre un autre groupe, même si l’invitation échoue plus tard', async () => {
     const client = fakeClient()
-    client.invite.mockImplementationOnce(() => Promise.reject({ errcode: 'M_NOT_FOUND' }))
+    const pending = deferred()
+    client.invite.mockImplementationOnce(() => pending.promise)
     await renderChat(client)
 
-    await clickButton('+ Nouveau groupe')
-    changeValue(container.querySelector<HTMLInputElement>('#create-group-name')!, 'Premier')
-    changeValue(container.querySelector<HTMLInputElement>('#create-group-invite')!, '@nobody:test')
-    await submitForm('#create-group-name')
-    expect(alertText()).toBe('Personne ne correspond à cet identifiant.')
+    await createGroupWithInvite('Premier', '@nobody:test')
+    await clickButton('Bureau')
+    await act(async () => {
+      pending.reject({ errcode: 'M_NOT_FOUND' })
+    })
 
-    await clickButton('+ Nouveau groupe')
-    changeValue(container.querySelector<HTMLInputElement>('#create-group-name')!, 'Second')
-    changeValue(container.querySelector<HTMLInputElement>('#create-group-invite')!, '@bob:test')
-    await submitForm('#create-group-name')
-
-    expect(client.invite).toHaveBeenLastCalledWith('!nouveau:test', '@bob:test')
     expect(alertText()).toBeNull()
+
+    await clickButton('Premier')
+    expect(alertText()).toBe('Personne ne correspond à cet identifiant.')
+  })
+
+  it('la réussite d’une invitation n’efface pas le bandeau d’un autre groupe', async () => {
+    const client = fakeClient()
+    const first = deferred()
+    const second = deferred()
+    client.invite.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
+    await renderChat(client)
+
+    await createGroupWithInvite('Premier', '@nobody:test')
+    await createGroupWithInvite('Second', '@bob:test')
+    await act(async () => {
+      first.reject({ errcode: 'M_NOT_FOUND' })
+    })
+    await act(async () => {
+      second.resolve({})
+    })
+
+    await clickButton('Premier')
+    expect(alertText()).toBe('Personne ne correspond à cet identifiant.')
   })
 })

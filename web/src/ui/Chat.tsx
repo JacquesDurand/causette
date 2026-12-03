@@ -21,7 +21,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
   const tick = useClientUpdates(client)
   const [selected, setSelected] = useState<string | null>(null)
   const [creatingGroup, setCreatingGroup] = useState(false)
-  const [inviteNotice, setInviteNotice] = useState<string | null>(null)
+  const [inviteNotice, setInviteNotice] = useState<{ roomId: string; message: string } | null>(null)
   const organization = getConfig().organization
 
   const rooms = useMemo(
@@ -36,7 +36,6 @@ export function Chat({ client, encryption, onLogout }: Props) {
   const room = selected ? client.getRoom(selected) : null
 
   const createGroup = async (name: string, invite?: string) => {
-    setInviteNotice(null)
     const { room_id } = await client.createRoom({
       name,
       preset: Preset.PrivateChat,
@@ -46,9 +45,9 @@ export function Chat({ client, encryption, onLogout }: Props) {
     if (!invite) return
     try {
       await client.invite(room_id, invite)
-      setInviteNotice(null)
+      setInviteNotice((notice) => (notice?.roomId === room_id ? null : notice))
     } catch (e) {
-      setInviteNotice(describeInviteError(e))
+      setInviteNotice({ roomId: room_id, message: describeInviteError(e) })
     }
   }
 
@@ -83,13 +82,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
         <ul className="rooms">
           {rooms.map((r) => (
             <li key={r.roomId}>
-              <button
-                className={r.roomId === selected ? 'room active' : 'room'}
-                onClick={() => {
-                  setSelected(r.roomId)
-                  setInviteNotice(null)
-                }}
-              >
+              <button className={r.roomId === selected ? 'room active' : 'room'} onClick={() => setSelected(r.roomId)}>
                 <span>{r.name}</span>
                 {r.getMyMembership() === KnownMembership.Invite && <span className="badge">Invitation</span>}
               </button>
@@ -99,7 +92,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
         </ul>
       </aside>
       <section className="conversation">
-        {inviteNotice && <p className="error notice" role="alert">{inviteNotice}</p>}
+        {inviteNotice?.roomId === selected && <p className="error notice" role="alert">{inviteNotice.message}</p>}
         {room ? <RoomView client={client} room={room} tick={tick} /> : <p className="empty center">Choisissez une conversation.</p>}
       </section>
     </div>
