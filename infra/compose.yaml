@@ -2,13 +2,15 @@ name: causette
 services:
   postgres:
     restart: unless-stopped
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: causette
       POSTGRES_PASSWORD: causette
       POSTGRES_DB: causette
     volumes:
-      - ./data/postgres:/var/lib/postgresql/data
+      # Depuis Postgres 18, l'image range les données dans /var/lib/postgresql/<version>/docker :
+      # on monte le dossier parent (un montage sur …/data est refusé au démarrage).
+      - ./data/postgres:/var/lib/postgresql
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ports:
       - "127.0.0.1:5432:5432" # dev : tests Postgres du séquestre
