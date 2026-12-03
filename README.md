@@ -23,6 +23,30 @@ pnpm dev                   # http://localhost:5173
 Comptes de test : voir `infra/dev-users.md`.
 Astuce : ouvrir un second compte sur http://127.0.0.1:5173 (stockage séparé de localhost).
 
+### Stack créée avec Postgres 17
+
+Postgres 19 ne relit pas les données d'une version majeure précédente, et l'image range désormais
+ses données dans `data/postgres/19/docker` : sans migration, la stack repart sur une base **vide**
+(les anciennes données restent à côté, ignorées). Avant de mettre à jour, depuis `infra/`, stack
+encore en Postgres 17 :
+
+```bash
+docker compose stop synapse mas escrow
+mkdir -p data/backup-pg17
+for db in synapse mas escrow; do
+  docker compose exec -T postgres pg_dump -U causette -Fc $db > data/backup-pg17/$db.dump
+done
+docker compose stop postgres && mv data/postgres data/postgres-17
+git pull                                  # compose en Postgres 19
+docker compose up -d postgres             # recrée les bases vides (init.sql)
+for db in synapse mas escrow; do
+  docker compose exec -T postgres pg_restore -U causette -d $db --exit-on-error < data/backup-pg17/$db.dump
+done
+docker compose up -d
+```
+
+Une fois la stack vérifiée, `data/postgres-17` et `data/backup-pg17` peuvent être supprimés.
+
 ## Tests
 
 ```bash
