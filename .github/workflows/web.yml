@@ -34,7 +34,7 @@ jobs:
           git checkout -q --detach origin/ci
 
       # Version de pnpm lue dans le champ packageManager de web/package.json
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
 
