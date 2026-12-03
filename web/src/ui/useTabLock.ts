@@ -11,6 +11,10 @@ export interface TabLockHook {
 
 const RESUME_CHECK_MS = 2000
 
+// React peut recréer les effets lors d'un rafraîchissement HMR : le nouvel onglet
+// attend que l'ancien effet ait arrêté son client et libéré le verrou.
+let previousDispose: Promise<void> = Promise.resolve()
+
 export function useTabLock(onBeforeRelease: () => void | Promise<void>): TabLockHook {
   const [state, setState] = useState<TabUiState>('starting')
   const [canResume, setCanResume] = useState(false)
@@ -22,6 +26,8 @@ export function useTabLock(onBeforeRelease: () => void | Promise<void>): TabLock
   })
 
   useEffect(() => {
+    let disposed = false
+    const beforeStart = previousDispose
     const lock = createTabLock({
       onRoleChange: (role) => {
         if (role === 'active') setCanResume(false)
@@ -30,9 +36,13 @@ export function useTabLock(onBeforeRelease: () => void | Promise<void>): TabLock
       onBeforeRelease: () => releaseRef.current(),
     })
     lockRef.current = lock
-    void lock.start()
+    void beforeStart.then(() => {
+      if (!disposed) return lock.start()
+    })
     return () => {
-      lock.dispose()
+      disposed = true
+      const disposing = lock.dispose()
+      previousDispose = Promise.all([beforeStart, disposing]).then(() => undefined)
       lockRef.current = null
     }
   }, [])

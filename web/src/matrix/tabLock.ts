@@ -39,7 +39,7 @@ export interface TabLockController {
   takeover(): Promise<void>
   release(): Promise<void>
   isAvailable(): Promise<boolean>
-  dispose(): void
+  dispose(): Promise<void>
 }
 
 const noopChannel: BroadcastChannelLike = {
@@ -62,7 +62,7 @@ export function createTabLock(options: TabLockOptions): TabLockController {
   let pending: AbortController | null = null
   let started = false
   let closed = false
-  let releasing = false
+  let releasePromise: Promise<void> | null = null
 
   function setRole(next: TabRole) {
     role = next
@@ -83,7 +83,7 @@ export function createTabLock(options: TabLockOptions): TabLockController {
           TAB_LOCK_NAME,
           { mode: 'exclusive', ifAvailable, signal },
           (lock) => {
-            if (!lock) {
+            if (!lock || closed) {
               resolve(false)
               return
             }
@@ -100,16 +100,22 @@ export function createTabLock(options: TabLockOptions): TabLockController {
     })
   }
 
-  async function yieldLock() {
-    if (role !== 'active' || releasing) return
-    releasing = true
-    try {
-      await options.onBeforeRelease()
-    } finally {
-      freeLock()
-      releasing = false
-      if (!closed) setRole('standby')
-    }
+  function finishRelease() {
+    freeLock()
+    releasePromise = null
+    if (!closed) setRole('standby')
+  }
+
+  function yieldLock(): Promise<void> {
+    if (releasePromise) return releasePromise
+    if (role !== 'active') return Promise.resolve()
+    releasePromise = Promise.resolve()
+      .then(() => options.onBeforeRelease())
+      .then(finishRelease, (error: unknown) => {
+        finishRelease()
+        throw error
+      })
+    return releasePromise
   }
 
   function onMessage(event: MessageEvent) {
@@ -137,7 +143,12 @@ export function createTabLock(options: TabLockOptions): TabLockController {
         setRole('active')
         return
       }
-      setRole((await acquire(true)) ? 'active' : 'standby')
+      const acquired = await acquire(true)
+      if (closed) {
+        freeLock()
+        return
+      }
+      setRole(acquired ? 'active' : 'standby')
     },
 
     async takeover() {
@@ -164,14 +175,23 @@ export function createTabLock(options: TabLockOptions): TabLockController {
       return !held.some((lock) => lock.name === TAB_LOCK_NAME)
     },
 
-    dispose() {
-      if (closed) return
+    async dispose() {
+      if (closed) {
+        await releasePromise
+        return
+      }
       closed = true
       pending?.abort()
       pending = null
       channel.removeEventListener('message', onMessage as (event: MessageEvent) => void)
       channel.close()
-      freeLock()
+      try {
+        await yieldLock()
+      } catch {
+        console.warn('Arrêt de Causette impossible dans cet onglet.')
+      } finally {
+        freeLock()
+      }
     },
   }
 }

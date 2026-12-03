@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MatrixClient } from 'matrix-js-sdk'
 import { completeLogin, isLoginCallback, startLogin } from './matrix/auth'
-import { startMatrixClient } from './matrix/client'
+import { startMatrixClient, stopMatrixClient } from './matrix/client'
 import { APP_NAME, getConfig } from './matrix/config'
 import { ensureEncryption, type EncryptionStatus } from './matrix/encryption'
 import { loadSession, scheduleWipeAndReload, wipeIfPending } from './matrix/session'
@@ -17,15 +17,18 @@ type AppState =
 export default function App() {
   const [state, setState] = useState<AppState>({ kind: 'loading', message: 'Chargement…' })
   const clientRef = useRef<MatrixClient | null>(null)
+  const initializationRef = useRef<Promise<void> | null>(null)
   const generation = useRef(0)
   const organization = getConfig().organization
 
-  // Appelé par le verrou avant de libérer l'onglet : invalide l'initialisation en cours et arrête le client.
-  const stopClient = useCallback(() => {
+  // Le verrou attend l'initialisation et l'arrêt complet avant de laisser un autre onglet démarrer.
+  const stopClient = useCallback(async () => {
     generation.current += 1
-    clientRef.current?.stopClient()
-    clientRef.current = null
     setState({ kind: 'loading', message: 'Chargement…' })
+    await initializationRef.current
+    const client = clientRef.current
+    clientRef.current = null
+    if (client) await stopMatrixClient(client)
   }, [])
   const tabs = useTabLock(stopClient)
 
@@ -37,7 +40,7 @@ export default function App() {
     const show = (next: AppState) => {
       if (current()) setState(next)
     }
-    ;(async () => {
+    const initialization = (async () => {
       try {
         const wiped = await wipeIfPending()
         let session = loadSession()
@@ -61,23 +64,25 @@ export default function App() {
           },
           { onClientCreated: (c) => (clientRef.current = c) },
         )
+        if (!current()) return
         if (import.meta.env.DEV) Object.assign(window, { mx: client }) // debug console
         const encryption = await ensureEncryption(client, recovery)
-        if (!current()) {
-          client.stopClient()
-          if (clientRef.current === client) clientRef.current = null
-          return
-        }
+        if (!current()) return
         setState({ kind: 'ready', client, encryption })
       } catch (e) {
         console.error(e)
         if (current()) {
-          clientRef.current?.stopClient()
+          const client = clientRef.current
           clientRef.current = null
-          setState({ kind: 'welcome', error: (e as Error).message })
+          if (client) await stopMatrixClient(client)
+          if (current()) setState({ kind: 'welcome', error: (e as Error).message })
         }
       }
     })()
+    initializationRef.current = initialization
+    void initialization.then(() => {
+      if (initializationRef.current === initialization) initializationRef.current = null
+    })
     return () => {
       cancelled = true
     }

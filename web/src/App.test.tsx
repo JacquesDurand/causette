@@ -1,0 +1,126 @@
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import type { MatrixClient } from 'matrix-js-sdk'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+import { ensureEncryption } from './matrix/encryption'
+import { startMatrixClient, stopMatrixClient } from './matrix/client'
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const tabLock = vi.hoisted(() => ({
+  onBeforeRelease: undefined as undefined | (() => void | Promise<void>),
+}))
+
+vi.mock('./matrix/auth', () => ({
+  completeLogin: vi.fn(),
+  isLoginCallback: () => false,
+  startLogin: vi.fn(),
+}))
+vi.mock('./matrix/client', () => ({ startMatrixClient: vi.fn(), stopMatrixClient: vi.fn() }))
+vi.mock('./matrix/config', () => ({ APP_NAME: 'Causette', getConfig: () => ({ organization: undefined }) }))
+vi.mock('./matrix/encryption', () => ({ ensureEncryption: vi.fn() }))
+vi.mock('./matrix/session', () => ({
+  loadSession: () => ({
+    userId: '@alice:test',
+    deviceId: 'DEVICE',
+    accessToken: 'access',
+    refreshToken: 'refresh',
+    clientId: 'client',
+  }),
+  scheduleWipeAndReload: vi.fn(),
+  wipeIfPending: async () => null,
+}))
+vi.mock('./ui/Chat', () => ({ Chat: () => null }))
+vi.mock('./ui/useTabLock', () => ({
+  useTabLock: (onBeforeRelease: () => void | Promise<void>) => {
+    tabLock.onBeforeRelease = onBeforeRelease
+    return { state: 'active', canResume: false, takeover: vi.fn() }
+  },
+}))
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {}
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+let root: Root
+beforeEach(() => {
+  root = createRoot(document.createElement('div'))
+  vi.mocked(startMatrixClient).mockReset()
+  vi.mocked(stopMatrixClient).mockReset()
+  vi.mocked(stopMatrixClient).mockImplementation(async (client) => client.stopClient())
+  vi.mocked(ensureEncryption).mockReset()
+  tabLock.onBeforeRelease = undefined
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+})
+
+async function renderApp() {
+  await act(async () => {
+    root.render(<App />)
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+}
+
+describe('cycle de vie du client inter-onglets', () => {
+  it('ne lance pas le chiffrement après une bascule pendant le démarrage du client', async () => {
+    const client = { stopClient: vi.fn() } as unknown as MatrixClient
+    const starting = deferred<Awaited<ReturnType<typeof startMatrixClient>>>()
+    vi.mocked(startMatrixClient).mockImplementation((_session, _onSessionLost, options) => {
+      options?.onClientCreated?.(client)
+      return starting.promise
+    })
+    await renderApp()
+    expect(startMatrixClient).toHaveBeenCalledOnce()
+
+    let release = Promise.resolve()
+    act(() => {
+      release = Promise.resolve(tabLock.onBeforeRelease!())
+    })
+    expect(client.stopClient).not.toHaveBeenCalled()
+
+    await act(async () => {
+      starting.resolve({ client, recovery: {} as never })
+      await starting.promise
+      await Promise.resolve()
+    })
+    await act(async () => release)
+
+    expect(ensureEncryption).not.toHaveBeenCalled()
+    expect(stopMatrixClient).toHaveBeenCalledWith(client)
+  })
+
+  it('attend la fin du chiffrement en cours avant d’arrêter le client et libérer', async () => {
+    const client = { stopClient: vi.fn() } as unknown as MatrixClient
+    vi.mocked(startMatrixClient).mockImplementation(async (_session, _onSessionLost, options) => {
+      options?.onClientCreated?.(client)
+      return { client, recovery: {} as never }
+    })
+    const ensuring = deferred<never>()
+    vi.mocked(ensureEncryption).mockReturnValue(ensuring.promise)
+    await renderApp()
+    expect(ensureEncryption).toHaveBeenCalledOnce()
+
+    let release = Promise.resolve()
+    act(() => {
+      release = Promise.resolve(tabLock.onBeforeRelease!())
+    })
+    await act(async () => Promise.resolve())
+    expect(stopMatrixClient).not.toHaveBeenCalled()
+    expect(client.stopClient).not.toHaveBeenCalled()
+
+    await act(async () => {
+      ensuring.resolve(undefined as never)
+      await release
+    })
+    expect(stopMatrixClient).toHaveBeenCalledWith(client)
+    expect(client.stopClient).toHaveBeenCalledOnce()
+  })
+})

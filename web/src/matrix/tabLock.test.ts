@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createTokenRefreshCoordinator } from './refreshCoordinator'
 import {
   createTabLock,
   TAB_LOCK_NAME,
@@ -190,6 +191,45 @@ describe('tabLock', () => {
     expect(b.ctl.role).toBe('active')
   })
 
+  it('attend la persistance d’un rafraîchissement différé pendant la bascule', async () => {
+    const env = createEnvironment()
+    let finishRefresh: (response: Response) => void = () => {}
+    const fetchRefresh = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishRefresh = resolve
+        }),
+    )
+    const refreshes = createTokenRefreshCoordinator(fetchRefresh)
+    const a = createTab(env, 'A')
+    const b = createTab(env, 'B')
+    a.beforeRelease.mockImplementation(() => {
+      env.log.push('stop:A')
+      return refreshes.stop()
+    })
+    await a.ctl.start()
+    await b.ctl.start()
+    env.log.splice(0)
+
+    const refreshing = refreshes.fetchFn('https://auth.test/token', {
+      method: 'POST',
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: 'ancien' }),
+    })
+    const takeover = b.ctl.takeover()
+    await flush()
+    expect(a.ctl.role).toBe('active')
+    expect(b.ctl.role).toBe('standby')
+
+    finishRefresh(new Response(JSON.stringify({ access_token: 'nouveau', refresh_token: 'suivant' }), { status: 200 }))
+    const response = await refreshing
+    await response.json()
+    env.log.push('tokens:persisted')
+    await takeover
+
+    expect(b.ctl.role).toBe('active')
+    expect(env.log).toEqual(['stop:A', 'tokens:persisted', 'A:standby', 'B:active'])
+  })
+
   it('détecte un verrou libre après fermeture de l’onglet actif, sans bascule automatique', async () => {
     const env = createEnvironment()
     const a = createTab(env, 'A')
@@ -197,7 +237,7 @@ describe('tabLock', () => {
     await a.ctl.start()
     await b.ctl.start()
 
-    a.ctl.dispose()
+    await a.ctl.dispose()
     await flush()
 
     expect(await b.ctl.isAvailable()).toBe(true)
@@ -205,7 +245,7 @@ describe('tabLock', () => {
 
     await b.ctl.takeover()
     expect(b.ctl.role).toBe('active')
-    expect(a.beforeRelease).not.toHaveBeenCalled()
+    expect(a.beforeRelease).toHaveBeenCalledOnce()
   })
 
   it('un seul onglet en attente prend la main quand plusieurs demandent la bascule', async () => {
@@ -239,18 +279,28 @@ describe('tabLock', () => {
     expect(await b.ctl.isAvailable()).toBe(true)
   })
 
-  it('dispose ferme le canal, libère le verrou et n’arrête pas le client', async () => {
+  it('dispose ferme le canal et attend l’arrêt du client avant de libérer le verrou', async () => {
     const env = createEnvironment()
     const a = createTab(env, 'A')
     const b = createTab(env, 'B')
     await a.ctl.start()
     await b.ctl.start()
+    let finishStop: () => void = () => {}
+    a.beforeRelease.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishStop = resolve
+        }),
+    )
 
-    a.ctl.dispose()
+    const disposing = a.ctl.dispose()
     await flush()
-
     expect(a.channel.closed).toBe(true)
-    expect(a.beforeRelease).not.toHaveBeenCalled()
+    expect(a.beforeRelease).toHaveBeenCalledOnce()
+    expect(await b.ctl.isAvailable()).toBe(false)
+
+    finishStop()
+    await disposing
     expect(await b.ctl.isAvailable()).toBe(true)
   })
 

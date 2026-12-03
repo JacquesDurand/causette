@@ -1,7 +1,10 @@
 import { ClientEvent, createClient, HttpApiEvent, SyncState, type MatrixClient } from 'matrix-js-sdk'
 import { getConfig } from './config'
 import { EscrowRecoveryProvider, RecoveryKeyManager } from './recovery'
+import { createTokenRefreshCoordinator, type TokenRefreshCoordinator } from './refreshCoordinator'
 import { saveSession, type StoredSession } from './session'
+
+const refreshCoordinators = new WeakMap<MatrixClient, TokenRefreshCoordinator>()
 
 export interface MatrixContext {
   client: MatrixClient
@@ -20,6 +23,7 @@ export async function startMatrixClient(
   options: StartMatrixClientOptions = {},
 ): Promise<MatrixContext> {
   let current = session
+  const refreshCoordinator = createTokenRefreshCoordinator((resource, options) => globalThis.fetch(resource, options))
   // Le fournisseur a besoin du jeton courant (il change à chaque rafraîchissement)
   const recovery = new RecoveryKeyManager(
     new EscrowRecoveryProvider(() => client.getAccessToken(), {
@@ -33,6 +37,7 @@ export async function startMatrixClient(
 
   const client = createClient({
     baseUrl: getConfig().homeserverUrl,
+    fetchFn: refreshCoordinator.fetchFn,
     userId: session.userId,
     deviceId: session.deviceId,
     accessToken: session.accessToken,
@@ -53,6 +58,7 @@ export async function startMatrixClient(
     },
   })
 
+  refreshCoordinators.set(client, refreshCoordinator)
   options.onClientCreated?.(client)
 
   // Jeton révoqué ou rafraîchissement refusé : la session est morte côté serveur
@@ -75,4 +81,14 @@ export async function startMatrixClient(
   await client.startClient({ initialSyncLimit: 30, lazyLoadMembers: true })
   await ready
   return { client, recovery }
+}
+
+/** Arrête les requêtes sans abandonner un rafraîchissement dont les jetons seraient perdus. */
+export async function stopMatrixClient(client: MatrixClient): Promise<void> {
+  const refreshCoordinator = refreshCoordinators.get(client)
+  const drained = refreshCoordinator?.stop()
+  client.stopClient()
+  await drained
+  client.http.abort()
+  refreshCoordinators.delete(client)
 }
