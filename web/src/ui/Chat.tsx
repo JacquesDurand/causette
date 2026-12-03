@@ -36,6 +36,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
   const room = selected ? client.getRoom(selected) : null
 
   const createGroup = async (name: string, invite?: string) => {
+    setInviteNotice(null)
     const { room_id } = await client.createRoom({
       name,
       preset: Preset.PrivateChat,
@@ -45,6 +46,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
     if (!invite) return
     try {
       await client.invite(room_id, invite)
+      setInviteNotice(null)
     } catch (e) {
       setInviteNotice(describeInviteError(e))
     }

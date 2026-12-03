@@ -136,4 +136,42 @@ describe('Chat : invitations', () => {
 
     expect(alertText()).toBe('Personne ne correspond à cet identifiant.')
   })
+
+  it('efface l’erreur précédente quand on crée un groupe sans invitation', async () => {
+    const client = fakeClient()
+    client.invite.mockImplementation(() => Promise.reject({ errcode: 'M_NOT_FOUND' }))
+    await renderChat(client)
+
+    await clickButton('+ Nouveau groupe')
+    changeValue(container.querySelector<HTMLInputElement>('#create-group-name')!, 'Premier')
+    changeValue(container.querySelector<HTMLInputElement>('#create-group-invite')!, '@nobody:test')
+    await submitForm('#create-group-name')
+    expect(alertText()).toBe('Personne ne correspond à cet identifiant.')
+
+    await clickButton('+ Nouveau groupe')
+    changeValue(container.querySelector<HTMLInputElement>('#create-group-name')!, 'Second')
+    await submitForm('#create-group-name')
+
+    expect(alertText()).toBeNull()
+  })
+
+  it('efface l’erreur précédente après une invitation réussie à la création suivante', async () => {
+    const client = fakeClient()
+    client.invite.mockImplementationOnce(() => Promise.reject({ errcode: 'M_NOT_FOUND' }))
+    await renderChat(client)
+
+    await clickButton('+ Nouveau groupe')
+    changeValue(container.querySelector<HTMLInputElement>('#create-group-name')!, 'Premier')
+    changeValue(container.querySelector<HTMLInputElement>('#create-group-invite')!, '@nobody:test')
+    await submitForm('#create-group-name')
+    expect(alertText()).toBe('Personne ne correspond à cet identifiant.')
+
+    await clickButton('+ Nouveau groupe')
+    changeValue(container.querySelector<HTMLInputElement>('#create-group-name')!, 'Second')
+    changeValue(container.querySelector<HTMLInputElement>('#create-group-invite')!, '@bob:test')
+    await submitForm('#create-group-name')
+
+    expect(client.invite).toHaveBeenLastCalledWith('!nouveau:test', '@bob:test')
+    expect(alertText()).toBeNull()
+  })
 })

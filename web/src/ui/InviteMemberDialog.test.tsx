@@ -43,6 +43,16 @@ function errorText() {
   return container.querySelector('[role="alert"]')?.textContent ?? null
 }
 
+function deferred() {
+  let resolve!: (value: unknown) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<unknown>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 describe('InviteMemberDialog', () => {
   it('ouvre le dialogue natif et met le focus sur l’identifiant', () => {
     renderDialog(true, vi.fn(), vi.fn())
@@ -140,6 +150,43 @@ describe('InviteMemberDialog', () => {
 
     changeValue(container.querySelector('#invite-member-id')!, '@bob:localhost')
     expect(submitButton.disabled).toBe(false)
+  })
+
+  it('ignore la réussite d’une invitation fermée pendant l’envoi, quand une nouvelle boîte est ouverte', async () => {
+    const pending = deferred()
+    const onInvite = vi.fn(() => pending.promise)
+    const onClose = vi.fn()
+    renderDialog(true, onInvite, onClose)
+    changeValue(container.querySelector('#invite-member-id')!, '@bob:localhost')
+    await submitAndFlush()
+
+    act(() => container.querySelector<HTMLButtonElement>('button[type="button"]')!.click())
+    renderDialog(false, onInvite, onClose)
+    renderDialog(true, onInvite, onClose)
+    await act(async () => {
+      pending.resolve({})
+    })
+
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(container.querySelector('dialog')!.open).toBe(true)
+  })
+
+  it('n’affiche pas l’erreur d’une invitation fermée dans la nouvelle boîte ouverte', async () => {
+    const pending = deferred()
+    const onInvite = vi.fn(() => pending.promise)
+    renderDialog(true, onInvite, vi.fn())
+    changeValue(container.querySelector('#invite-member-id')!, '@bob:localhost')
+    await submitAndFlush()
+
+    act(() => container.querySelector<HTMLButtonElement>('button[type="button"]')!.click())
+    renderDialog(false, onInvite, vi.fn())
+    renderDialog(true, onInvite, vi.fn())
+    await act(async () => {
+      pending.reject({ errcode: 'M_NOT_FOUND' })
+    })
+
+    expect(errorText()).toBeNull()
+    expect(container.querySelector('dialog')!.open).toBe(true)
   })
 
   it('ferme sans inviter quand Échap déclenche son annulation native', () => {

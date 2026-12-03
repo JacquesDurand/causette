@@ -13,6 +13,7 @@ export function InviteMemberDialog({ open, onClose, onInvite }: Props) {
   const [userId, setUserId] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  const session = useRef(0)
 
   useEffect(() => {
     if (open && !dialog.current?.open) {
@@ -24,6 +25,7 @@ export function InviteMemberDialog({ open, onClose, onInvite }: Props) {
   }, [open])
 
   const close = () => {
+    session.current++
     setUserId('')
     setError(null)
     setSending(false)
@@ -39,12 +41,14 @@ export function InviteMemberDialog({ open, onClose, onInvite }: Props) {
       setError('Cet identifiant n’est pas valide.')
       return
     }
+    const current = session.current
     setSending(true)
     setError(null)
     try {
       await onInvite(id)
-      close()
+      if (current === session.current) close()
     } catch (e) {
+      if (current !== session.current) return
       setError(describeInviteError(e))
       setSending(false)
     }

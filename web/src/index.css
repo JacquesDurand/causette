@@ -9,6 +9,8 @@
   /* Bulles propres : 20 % d'accent sur le fond. Contraste avec --text : 10,9:1 (accent #2f6f4f), 10,3:1 (#6b2d8f). */
   --bubble-mine: color-mix(in srgb, var(--accent) 20%, var(--bg));
   --border: #e2dfd7;
+  /* Erreurs : 5,95:1 sur --bg et 6,54:1 sur --panel. */
+  --error: #b3261e;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 18px;
   color: var(--text);
@@ -18,6 +20,8 @@
   :root {
     --bg: #16181b; --panel: #1f2226; --text: #eceae4; --muted: #9aa0a6;
     --accent: #5fb58a; --accent-text: #0e1a13; --bubble: #2a2e33; --bubble-mine: color-mix(in srgb, var(--accent) 20%, var(--bg)); --border: #30343a;
+    /* Erreurs : 7,79:1 sur --bg et 7,00:1 sur --panel. */
+    --error: #ff8a80;
   }
 }
 * { box-sizing: border-box; }
@@ -35,7 +39,7 @@ button { font: inherit; cursor: pointer; border-radius: 12px; border: none; padd
 .center { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1rem; text-align: center; }
 .welcome h1 { font-size: 2.6rem; margin: 0; color: var(--text); }
 .subtitle { color: var(--muted); max-width: 28rem; }
-.error { color: #b3261e; }
+.error { color: var(--error); }
 .warning { background: #fff3cd; color: #5c4400; padding: 0.6em; border-radius: 8px; font-size: 0.9rem; }
 .empty { color: var(--muted); }
 .spinner { width: 2.5rem; height: 2.5rem; border: 4px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }

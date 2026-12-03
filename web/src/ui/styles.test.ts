@@ -22,6 +22,12 @@ describe('index.css', () => {
     expect(css).not.toMatch(/\.bubble\.muted\s*\{[^}]*color:\s*var\(--muted\)/)
   })
 
+  it('déclare --error en clair et en sombre, et l’utilise pour les messages d’erreur', () => {
+    expect(css).toMatch(/:root\s*\{[^}]*--error:\s*#b3261e;/)
+    expect(css).toMatch(/@media \(prefers-color-scheme: dark\)\s*\{[\s\S]*?--error:\s*#ff8a80;/)
+    expect(css).toMatch(/\.error\s*\{\s*color:\s*var\(--error\);?\s*\}/)
+  })
+
   it("dérive la couleur des bulles propres de l'accent, en clair comme en sombre", () => {
     const derived = css.match(/--bubble-mine:\s*color-mix\(in srgb,\s*var\(--accent\)\s*\d+%,\s*var\(--bg\)\)/g) ?? []
     expect(derived).toHaveLength(2)
