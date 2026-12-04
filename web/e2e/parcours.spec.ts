@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectNoCryptoJargon, login, openGroup, registerUser, type TestUser, waitForKeyBackup } from './helpers'
+import { expectNoCryptoJargon, login, openGroup, registerUser, type TestUser } from './helpers'
 
 // Parcours critiques de l'issue #16, contre la stack réelle. Ils s'enchaînent (série) :
 // les comptes et le groupe créés au début servent aux tests suivants.
@@ -53,9 +53,9 @@ test('2. alice et bob échangent un message chiffré', async ({ browser }) => {
   await expect(alicePage.getByText('Ça marche pour moi !')).toBeVisible()
 
   await expectNoCryptoJargon(bobPage)
-  // Les clés des deux messages doivent être sauvegardées avant de fermer le navigateur d'alice,
-  // sinon son prochain appareil ne pourra pas les lire (envoi différé par le SDK).
-  await waitForKeyBackup(alicePage, 2)
+  // Déconnexion immédiate, sans attendre la sauvegarde dans le test : l'application doit le faire.
+  await alicePage.getByRole('button', { name: 'Se déconnecter' }).click()
+  await expect(alicePage.getByRole('button', { name: 'Se connecter' })).toBeVisible()
   await aliceContext.close()
   await bobContext.close()
 })

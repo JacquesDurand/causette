@@ -3,8 +3,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { MatrixClient } from 'matrix-js-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { ensureEncryption } from './matrix/encryption'
+import { ensureEncryption, waitForKeyBackup } from './matrix/encryption'
 import { startMatrixClient, stopMatrixClient } from './matrix/client'
+import { scheduleWipeAndReload } from './matrix/session'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -12,6 +13,7 @@ const tabLock = vi.hoisted(() => ({
   onBeforeRelease: undefined as undefined | (() => void | Promise<void>),
   state: 'active' as 'starting' | 'active' | 'standby' | 'switching',
 }))
+const chat = vi.hoisted(() => ({ onLogout: undefined as undefined | (() => void | Promise<void>) }))
 
 vi.mock('./matrix/auth', () => ({
   completeLogin: vi.fn(),
@@ -20,7 +22,7 @@ vi.mock('./matrix/auth', () => ({
 }))
 vi.mock('./matrix/client', () => ({ startMatrixClient: vi.fn(), stopMatrixClient: vi.fn() }))
 vi.mock('./matrix/config', () => ({ APP_NAME: 'Causette', getConfig: () => ({ organization: undefined }) }))
-vi.mock('./matrix/encryption', () => ({ ensureEncryption: vi.fn() }))
+vi.mock('./matrix/encryption', () => ({ ensureEncryption: vi.fn(), waitForKeyBackup: vi.fn() }))
 vi.mock('./matrix/session', () => ({
   loadSession: () => ({
     userId: '@alice:test',
@@ -32,7 +34,12 @@ vi.mock('./matrix/session', () => ({
   scheduleWipeAndReload: vi.fn(),
   wipeIfPending: async () => null,
 }))
-vi.mock('./ui/Chat', () => ({ Chat: () => null }))
+vi.mock('./ui/Chat', () => ({
+  Chat: ({ onLogout }: { onLogout: () => void | Promise<void> }) => {
+    chat.onLogout = onLogout
+    return null
+  },
+}))
 vi.mock('./ui/useTabLock', () => ({
   useTabLock: (onBeforeRelease: () => void | Promise<void>) => {
     tabLock.onBeforeRelease = onBeforeRelease
@@ -49,18 +56,26 @@ function deferred<T>() {
 }
 
 let root: Root
+let container: HTMLDivElement
 beforeEach(() => {
-  root = createRoot(document.createElement('div'))
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
   vi.mocked(startMatrixClient).mockReset()
   vi.mocked(stopMatrixClient).mockReset()
   vi.mocked(stopMatrixClient).mockImplementation(async (client) => client.stopClient())
   vi.mocked(ensureEncryption).mockReset()
+  vi.mocked(waitForKeyBackup).mockReset()
+  vi.mocked(waitForKeyBackup).mockResolvedValue(undefined)
+  vi.mocked(scheduleWipeAndReload).mockReset()
   tabLock.onBeforeRelease = undefined
   tabLock.state = 'active'
+  chat.onLogout = undefined
 })
 
 afterEach(() => {
   act(() => root.unmount())
+  container.remove()
 })
 
 async function renderApp() {
@@ -69,6 +84,19 @@ async function renderApp() {
     await Promise.resolve()
     await Promise.resolve()
   })
+}
+
+async function renderReadyApp(client: MatrixClient) {
+  let onSessionLost: (() => void) | undefined
+  vi.mocked(startMatrixClient).mockImplementation(async (_session, sessionLost, options) => {
+    onSessionLost = sessionLost
+    options?.onClientCreated?.(client)
+    return { client, recovery: {} as never }
+  })
+  vi.mocked(ensureEncryption).mockResolvedValue('ready')
+  await renderApp()
+  expect(chat.onLogout).toBeDefined()
+  return { expireSession: () => onSessionLost?.() }
 }
 
 describe('cycle de vie du client inter-onglets', () => {
@@ -164,6 +192,59 @@ describe('cycle de vie du client inter-onglets', () => {
       await release
     })
     expect(stopMatrixClient).toHaveBeenCalledWith(client)
+    expect(client.stopClient).toHaveBeenCalledOnce()
+  })
+})
+
+describe('déconnexion', () => {
+  it('attend la sauvegarde avant la révocation et le nettoyage, avec un indicateur', async () => {
+    const order: string[] = []
+    const client = {
+      logout: vi.fn(async () => {
+        order.push('logout')
+        return {}
+      }),
+      stopClient: vi.fn(() => order.push('stop')),
+    } as unknown as MatrixClient
+    const backup = deferred<void>()
+    vi.mocked(waitForKeyBackup).mockImplementation(async () => {
+      order.push('backup-start')
+      await backup.promise
+      order.push('backup-done')
+    })
+    vi.mocked(scheduleWipeAndReload).mockImplementation(() => order.push('wipe'))
+    await renderReadyApp(client)
+
+    let closing: void | Promise<void> = undefined
+    act(() => {
+      closing = chat.onLogout!()
+    })
+
+    expect(container.textContent).toContain('Déconnexion…')
+    expect(client.logout).not.toHaveBeenCalled()
+    expect(scheduleWipeAndReload).not.toHaveBeenCalled()
+
+    await act(async () => {
+      backup.resolve()
+      await closing
+    })
+
+    expect(client.logout).toHaveBeenCalledWith(true)
+    expect(order).toEqual(['backup-start', 'backup-done', 'logout', 'stop', 'wipe'])
+    expect(scheduleWipeAndReload).toHaveBeenCalledWith('logout')
+  })
+
+  it('tente aussi la sauvegarde sur une session expirée, sans révoquer à nouveau', async () => {
+    const client = { logout: vi.fn(), stopClient: vi.fn() } as unknown as MatrixClient
+    const { expireSession } = await renderReadyApp(client)
+
+    await act(async () => {
+      expireSession()
+      await vi.waitFor(() => expect(scheduleWipeAndReload).toHaveBeenCalledWith('expired'))
+    })
+
+    expect(waitForKeyBackup).toHaveBeenCalledWith(client)
+    expect(client.logout).not.toHaveBeenCalled()
     expect(client.stopClient).toHaveBeenCalledOnce()
   })
 })

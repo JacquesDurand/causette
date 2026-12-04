@@ -1,6 +1,7 @@
 // Mise en place "invisible" du chiffrement.
 // Objectif : aucun écran de vérification, aucune clé à recopier.
 import type { MatrixClient } from 'matrix-js-sdk'
+import { CryptoEvent } from 'matrix-js-sdk/lib/crypto-api'
 import type { RecoveryKeyManager } from './recovery'
 
 if (import.meta.hot) {
@@ -12,6 +13,49 @@ type CryptoApi = NonNullable<ReturnType<MatrixClient['getCrypto']>>
 export type EncryptionStatus =
   | 'ready' // cet appareil est de confiance et la sauvegarde des clés est active
   | 'needs-recovery' // compte existant mais aucune clé de récupération disponible
+
+export const KEY_BACKUP_TIMEOUT_MS = 12_000
+
+/**
+ * Attend que la boucle de sauvegarde du SDK ait déposé toutes les sessions connues.
+ * Le SDK ne propose pas d'API publique pour compter les sessions en attente ni pour supprimer
+ * son délai aléatoire : on se contente donc de relancer sa vérification et d'attendre son événement.
+ */
+export async function waitForKeyBackup(client: MatrixClient, timeoutMs = KEY_BACKUP_TIMEOUT_MS): Promise<void> {
+  const crypto = client.getCrypto()
+  if (!crypto) return
+
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  let resolveDone: () => void = () => {}
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve
+  })
+  const onSessionsRemaining = (remaining: number) => {
+    if (remaining === 0) resolveDone()
+  }
+
+  client.on(CryptoEvent.KeyBackupSessionsRemaining, onSessionsRemaining)
+  try {
+    // Si aucune sauvegarde n'est active après la vérification, il n'y a rien à attendre.
+    // En cas d'erreur, on reste conservateur et on attend au maximum le délai prévu.
+    void crypto
+      .checkKeyBackupAndEnable()
+      .then(() => crypto.getActiveSessionBackupVersion())
+      .then((activeVersion) => {
+        if (activeVersion === null) resolveDone()
+      })
+      .catch((e) => console.warn('Sauvegarde avant déconnexion impossible', e))
+    await Promise.race([
+      done,
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, timeoutMs)
+      }),
+    ])
+  } finally {
+    client.off(CryptoEvent.KeyBackupSessionsRemaining, onSessionsRemaining)
+    if (timeout !== undefined) clearTimeout(timeout)
+  }
+}
 
 export async function ensureEncryption(client: MatrixClient, recovery: RecoveryKeyManager): Promise<EncryptionStatus> {
   const crypto = client.getCrypto()

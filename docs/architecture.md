@@ -290,7 +290,7 @@ Ses messages suivants, eux, étaient lisibles.
 
 La réponse retenue (partage de l'historique à l'invitation, et rattrapage à la première connexion) est décrite au [§10](#10-partage-de-lhistorique-avec-les-nouveaux-membres).
 
-> ⚠️ La session Megolm n'est déposée dans la sauvegarde (étape 8) qu'après un délai aléatoire de 0 à 10 s (`RustBackupManager.maxBackupLoopStartDelayMillis` dans matrix-js-sdk). Un onglet fermé avant ce délai le rattrape à sa prochaine ouverture, mais une **déconnexion** dans ce délai efface la session localement : ces messages deviennent illisibles sur les autres appareils. À corriger en vidant la file de sauvegarde avant le nettoyage (§8). Révélé par les tests de bout en bout.
+> La session Megolm n'est déposée dans la sauvegarde (étape 8) qu'après un délai aléatoire de 0 à 10 s (`RustBackupManager.maxBackupLoopStartDelayMillis` dans matrix-js-sdk). Un onglet fermé avant ce délai le rattrape à sa prochaine ouverture. Avant une déconnexion ou l'effacement d'une session expirée, le client attend donc l'événement `CryptoEvent.KeyBackupSessionsRemaining` à zéro, pendant 12 s au maximum (§8). Le SDK 45 n'expose pas d'API publique pour supprimer ce délai ou compter directement les sessions en attente.
 
 Côté interface, un message indéchiffrable n'affiche jamais « Unable to decrypt » mais un texte rassurant.
 
@@ -316,9 +316,10 @@ stateDiagram-v2
     Chiffrement --> Prête: ensureEncryption (§4)
     Prête --> Prête: rafraîchissement des jetons
     Prête --> Déconnexion: « Se déconnecter »
-    Déconnexion --> Rechargement: révocation (3 s max),<br/>arrêt du client, marqueur posé
-    Prête --> Rechargement: jeton révoqué / refresh refusé<br/>(événement SessionLoggedOut)
-    Synchro --> Rechargement: idem
+    Déconnexion --> Rechargement: sauvegarde (12 s max), révocation (3 s max),<br/>arrêt du client, marqueur posé
+    Prête --> Expiration: jeton révoqué / refresh refusé<br/>(événement SessionLoggedOut)
+    Synchro --> Expiration: idem
+    Expiration --> Rechargement: sauvegarde au mieux (12 s max),<br/>arrêt du client, marqueur posé
     Rechargement --> Démarrage
 ```
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { MatrixClient } from 'matrix-js-sdk'
-import { ensureEncryption } from './encryption'
+import { CryptoEvent } from 'matrix-js-sdk/lib/crypto-api'
+import { ensureEncryption, KEY_BACKUP_TIMEOUT_MS, waitForKeyBackup } from './encryption'
 import { RecoveryKeyManager, type RecoveryKey, type RecoveryProvider } from './recovery'
 
 const KEY: RecoveryKey = { keyId: 'kid', key: new Uint8Array(32) }
@@ -162,5 +163,82 @@ describe('ensureEncryption', () => {
   it('lève une erreur si le chiffrement n’est pas initialisé', async () => {
     const client = { getCrypto: () => undefined } as unknown as MatrixClient
     await expect(ensureEncryption(client, new RecoveryKeyManager(escrow(null)))).rejects.toThrow(/indisponible/)
+  })
+})
+
+describe('waitForKeyBackup', () => {
+  function backupClient(check: Promise<unknown>, activeVersion: string | null = null) {
+    let listener: ((remaining: number) => void) | undefined
+    const crypto = {
+      checkKeyBackupAndEnable: vi.fn(() => check),
+      getActiveSessionBackupVersion: vi.fn(async () => activeVersion),
+    }
+    const client = {
+      getCrypto: () => crypto,
+      on: vi.fn((event: CryptoEvent, callback: (remaining: number) => void) => {
+        if (event === CryptoEvent.KeyBackupSessionsRemaining) listener = callback
+      }),
+      off: vi.fn(),
+    } as unknown as MatrixClient
+    return {
+      client,
+      crypto,
+      emitRemaining: (remaining: number) => listener?.(remaining),
+    }
+  }
+
+  it('attend l’événement public confirmant que toutes les sessions sont sauvegardées', async () => {
+    const { client, crypto, emitRemaining } = backupClient(new Promise(() => {}))
+    let finished = false
+    const waiting = waitForKeyBackup(client).then(() => {
+      finished = true
+    })
+
+    expect(crypto.checkKeyBackupAndEnable).toHaveBeenCalledOnce()
+    await Promise.resolve()
+    expect(finished).toBe(false)
+
+    emitRemaining(1)
+    await Promise.resolve()
+    expect(finished).toBe(false)
+    emitRemaining(0)
+    await waiting
+
+    expect(finished).toBe(true)
+    expect(client.off).toHaveBeenCalledWith(CryptoEvent.KeyBackupSessionsRemaining, expect.any(Function))
+  })
+
+  it('respecte le délai maximal si le serveur ne répond pas', async () => {
+    vi.useFakeTimers()
+    try {
+      const { client } = backupClient(new Promise(() => {}))
+      const waiting = waitForKeyBackup(client)
+
+      await vi.advanceTimersByTimeAsync(KEY_BACKUP_TIMEOUT_MS - 1)
+      expect(client.off).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      await waiting
+
+      expect(client.off).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ne confond pas un échec de vérification avec une sauvegarde inactive', async () => {
+    const { client, crypto, emitRemaining } = backupClient(Promise.resolve(null), '1')
+    const waiting = waitForKeyBackup(client)
+
+    await vi.waitFor(() => expect(crypto.getActiveSessionBackupVersion).toHaveBeenCalledOnce())
+    expect(client.off).not.toHaveBeenCalled()
+    emitRemaining(0)
+    await waiting
+    expect(client.off).toHaveBeenCalledOnce()
+  })
+
+  it('ne bloque pas quand aucune sauvegarde n’est disponible', async () => {
+    const { client } = backupClient(Promise.resolve(null))
+    await waitForKeyBackup(client)
+    expect(client.off).toHaveBeenCalledOnce()
   })
 })
