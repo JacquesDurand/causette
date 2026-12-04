@@ -222,4 +222,25 @@ describe('Chat : invitations', () => {
     await clickButton('Premier')
     expect(alertText()).toBe('Personne ne correspond à cet identifiant.')
   })
+
+  it('deux invitations qui échouent dans l’ordre inverse gardent chacune leur message', async () => {
+    const client = fakeClient()
+    const first = deferred()
+    const second = deferred()
+    client.invite.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
+    await renderChat(client)
+
+    await createGroupWithInvite('Premier', '@nobody:test')
+    await createGroupWithInvite('Second', '@bob:test')
+    await act(async () => {
+      second.reject({ errcode: 'M_INVALID_PARAM' })
+    })
+    await act(async () => {
+      first.reject({ errcode: 'M_NOT_FOUND' })
+    })
+
+    expect(alertText()).toBe('Cet identifiant n’est pas valide.')
+    await clickButton('Premier')
+    expect(alertText()).toBe('Personne ne correspond à cet identifiant.')
+  })
 })

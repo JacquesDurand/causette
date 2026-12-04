@@ -21,7 +21,9 @@ export function Chat({ client, encryption, onLogout }: Props) {
   const tick = useClientUpdates(client)
   const [selected, setSelected] = useState<string | null>(null)
   const [creatingGroup, setCreatingGroup] = useState(false)
-  const [inviteNotice, setInviteNotice] = useState<{ roomId: string; message: string } | null>(null)
+  // Un message d'erreur d'invitation par groupe : des invitations qui échouent dans n'importe quel ordre
+  // ne s'écrasent pas, et chacun reste rattaché à son groupe.
+  const [inviteNotices, setInviteNotices] = useState<Record<string, string>>({})
   const organization = getConfig().organization
 
   const rooms = useMemo(
@@ -45,9 +47,9 @@ export function Chat({ client, encryption, onLogout }: Props) {
     if (!invite) return
     try {
       await client.invite(room_id, invite)
-      setInviteNotice((notice) => (notice?.roomId === room_id ? null : notice))
+      setInviteNotices(({ [room_id]: _done, ...others }) => others)
     } catch (e) {
-      setInviteNotice({ roomId: room_id, message: describeInviteError(e) })
+      setInviteNotices((notices) => ({ ...notices, [room_id]: describeInviteError(e) }))
     }
   }
 
@@ -92,7 +94,7 @@ export function Chat({ client, encryption, onLogout }: Props) {
         </ul>
       </aside>
       <section className="conversation">
-        {inviteNotice?.roomId === selected && <p className="error notice" role="alert">{inviteNotice.message}</p>}
+        {selected && inviteNotices[selected] && <p className="error notice" role="alert">{inviteNotices[selected]}</p>}
         {room ? <RoomView client={client} room={room} tick={tick} /> : <p className="empty center">Choisissez une conversation.</p>}
       </section>
     </div>
