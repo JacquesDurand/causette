@@ -52,7 +52,13 @@ export async function wipeIfPending(): Promise<WipeReason | null> {
       ),
   )
   for (const k of Object.keys(localStorage)) {
-    if (k.startsWith('mxjssdk_') || k.startsWith('causette.recovery.')) localStorage.removeItem(k)
+    if (
+      k.startsWith('mxjssdk_') ||
+      k.startsWith('causette.recovery.') ||
+      k.startsWith('causette.historyCatchup.')
+    ) {
+      localStorage.removeItem(k)
+    }
   }
   localStorage.removeItem(WIPE_KEY)
   return reason

@@ -45,3 +45,42 @@ test('un nouveau membre invité lit l’historique antérieur à son arrivée', 
   await aliceContext.close()
   await bobContext.close()
 })
+
+test('un membre invité avant sa toute première connexion lit le message envoyé après son invitation', async ({ browser }) => {
+  const firstAlice = registerUser('alice-first-hist', 'Alice première historique')
+  const firstBob = registerUser('bob-first-hist', 'Bob première historique')
+  const aliceContext = await browser.newContext()
+  const alicePage = await aliceContext.newPage()
+  await login(alicePage, firstAlice)
+
+  const group = `Groupe première connexion ${Date.now().toString(36)}`
+  await alicePage.getByRole('button', { name: '+ Nouveau groupe' }).click()
+  await alicePage.getByLabel('Nom du groupe').fill(group)
+  await alicePage.getByRole('button', { name: 'Créer' }).click()
+  await expect(alicePage.getByRole('heading', { name: group })).toBeVisible()
+
+  await alicePage.getByRole('button', { name: 'Inviter quelqu’un' }).click()
+  await alicePage.getByLabel('Identifiant de la personne').fill(firstBob.mxid)
+  await alicePage.getByRole('button', { name: 'Inviter', exact: true }).click()
+  await expect(alicePage.getByRole('dialog')).toBeHidden()
+
+  const message = `Avant la première connexion de Bob (${Date.now().toString(36)})`
+  await alicePage.getByLabel('Message').fill(message)
+  await alicePage.getByRole('button', { name: 'Envoyer' }).click()
+  await expect(alicePage.getByText(message)).toBeVisible()
+
+  // Bob n'a ouvert aucun contexte avant l'invitation et le message : c'est sa première connexion.
+  const bobContext = await browser.newContext()
+  const bobPage = await bobContext.newPage()
+  await login(bobPage, firstBob)
+  await openGroup(bobPage, group)
+  await bobPage.getByRole('button', { name: 'Rejoindre' }).click()
+  await expect(bobPage.getByRole('heading', { name: group })).toBeVisible()
+
+  await expect(bobPage.getByText(message)).toBeVisible()
+  await expect(bobPage.getByText('Ce message n’est pas encore lisible sur cet appareil.')).toHaveCount(0)
+  await expectNoCryptoJargon(bobPage)
+
+  await aliceContext.close()
+  await bobContext.close()
+})

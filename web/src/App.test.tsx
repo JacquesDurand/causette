@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { ensureEncryption, waitForKeyBackup } from './matrix/encryption'
 import { startMatrixClient, stopMatrixClient } from './matrix/client'
+import { startHistoryCatchup } from './matrix/historyCatchup'
 import { scheduleWipeAndReload } from './matrix/session'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -14,6 +15,7 @@ const tabLock = vi.hoisted(() => ({
   state: 'active' as 'starting' | 'active' | 'standby' | 'switching',
 }))
 const chat = vi.hoisted(() => ({ onLogout: undefined as undefined | (() => void | Promise<void>) }))
+const historyCatchup = vi.hoisted(() => ({ stop: vi.fn() }))
 
 vi.mock('./matrix/auth', () => ({
   completeLogin: vi.fn(),
@@ -23,6 +25,7 @@ vi.mock('./matrix/auth', () => ({
 vi.mock('./matrix/client', () => ({ startMatrixClient: vi.fn(), stopMatrixClient: vi.fn() }))
 vi.mock('./matrix/config', () => ({ APP_NAME: 'Causette', getConfig: () => ({ organization: undefined }) }))
 vi.mock('./matrix/encryption', () => ({ ensureEncryption: vi.fn(), waitForKeyBackup: vi.fn() }))
+vi.mock('./matrix/historyCatchup', () => ({ startHistoryCatchup: vi.fn() }))
 vi.mock('./matrix/session', () => ({
   loadSession: () => ({
     userId: '@alice:test',
@@ -65,6 +68,9 @@ beforeEach(() => {
   vi.mocked(stopMatrixClient).mockReset()
   vi.mocked(stopMatrixClient).mockImplementation(async (client) => client.stopClient())
   vi.mocked(ensureEncryption).mockReset()
+  vi.mocked(startHistoryCatchup).mockReset()
+  vi.mocked(startHistoryCatchup).mockReturnValue({ done: Promise.resolve(), stop: historyCatchup.stop })
+  historyCatchup.stop.mockReset()
   vi.mocked(waitForKeyBackup).mockReset()
   vi.mocked(waitForKeyBackup).mockResolvedValue(undefined)
   vi.mocked(scheduleWipeAndReload).mockReset()
@@ -96,6 +102,7 @@ async function renderReadyApp(client: MatrixClient) {
   vi.mocked(ensureEncryption).mockResolvedValue('ready')
   await renderApp()
   expect(chat.onLogout).toBeDefined()
+  expect(startHistoryCatchup).toHaveBeenCalledWith(client)
   return { expireSession: () => onSessionLost?.() }
 }
 
@@ -194,6 +201,16 @@ describe('cycle de vie du client inter-onglets', () => {
     expect(stopMatrixClient).toHaveBeenCalledWith(client)
     expect(client.stopClient).toHaveBeenCalledOnce()
   })
+
+  it('arrête le rattrapage de l’historique avant de libérer l’onglet', async () => {
+    const client = { stopClient: vi.fn() } as unknown as MatrixClient
+    await renderReadyApp(client)
+
+    await act(async () => tabLock.onBeforeRelease!())
+
+    expect(historyCatchup.stop).toHaveBeenCalledOnce()
+    expect(stopMatrixClient).toHaveBeenCalledWith(client)
+  })
 })
 
 describe('déconnexion', () => {
@@ -231,6 +248,7 @@ describe('déconnexion', () => {
 
     expect(client.logout).toHaveBeenCalledWith(true)
     expect(order).toEqual(['backup-start', 'backup-done', 'logout', 'stop', 'wipe'])
+    expect(historyCatchup.stop).toHaveBeenCalledOnce()
     expect(scheduleWipeAndReload).toHaveBeenCalledWith('logout')
   })
 
