@@ -10,6 +10,9 @@ http:
         - name: oauth
         - name: compat
         - name: graphql
+        # API d'administration, appelée par le service accueil (client_credentials, portée urn:mas:admin).
+        # À ne pas exposer publiquement en production : filtrer /api/admin au reverse proxy.
+        - name: adminapi
         - name: assets
       binds:
         - address: "[::]:8080"
@@ -61,6 +64,10 @@ policy:
       # Autorise http://localhost en redirect URI (dev uniquement)
       allow_insecure_uris: true
       allow_host_mismatch: true
+    # Clients OAuth autorisés à utiliser l'API d'administration (issue #75). Le client lui-même
+    # (client_id + secret) est déclaré dans .secrets/mas-secrets.yaml, généré par setup.sh.
+    admin_clients:
+      - 01KT7ACC3E1HDEV0000000000A
 
 # Session MAS du navigateur courte (issue #7) : sur un ordinateur partagé, la personne suivante
 # doit ressaisir un mot de passe. MAS ignore prompt=login, c'est le seul levier côté serveur.
