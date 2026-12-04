@@ -30,6 +30,8 @@ button { font: inherit; cursor: pointer; border-radius: 12px; border: none; padd
 .primary { background: var(--accent); color: var(--accent-text); }
 .secondary { background: transparent; color: var(--text); border: 2px solid var(--accent); }
 .big { font-size: 1.15rem; padding: 0.9em 1.4em; min-width: 16rem; }
+.button-link { display: inline-block; font-size: 1.15rem; padding: 0.9em 1.4em; min-width: 16rem; border-radius: 12px; text-decoration: none; text-align: center; }
+.reset-title { font-size: 1.6rem; margin: 0; max-width: 28rem; outline-offset: 4px; }
 .link { background: none; color: var(--muted); padding: 0; text-decoration: underline; }
 .logo { height: 2.5rem; width: auto; display: block; }
 .logo[hidden] { display: none; }

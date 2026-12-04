@@ -64,7 +64,7 @@ type FakeClient = ReturnType<typeof fakeClient>
 
 async function renderChat(client: FakeClient) {
   await act(async () => {
-    root.render(<Chat client={client as unknown as MatrixClient} encryption="ready" onLogout={vi.fn()} />)
+    root.render(<Chat client={client as unknown as MatrixClient} onLogout={vi.fn()} />)
   })
 }
 

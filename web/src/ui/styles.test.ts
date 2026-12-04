@@ -39,4 +39,10 @@ describe('index.css', () => {
     expect(derived).toHaveLength(2)
     expect(css).not.toMatch(/--bubble-mine:\s*#/)
   })
+
+  it("style le lien « Ouvrir la page de confirmation » comme un bouton, sans nouvelle couleur (accent sur fond d'accent déjà validé)", () => {
+    expect(css).toMatch(/\.button-link\s*\{[^}]*text-decoration:\s*none;[^}]*\}/)
+    expect(css).not.toMatch(/\.button-link\s*\{[^}]*(color|background):/)
+    expect(css).not.toMatch(/\.reset-title\s*\{[^}]*(color|background):/)
+  })
 })
