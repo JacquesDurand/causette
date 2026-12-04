@@ -21,7 +21,8 @@ s'en servir, c'est un bug de conception.
 | `web/src/matrix/` | Logique Matrix sans interface : `auth`, `client`, `encryption`, `recovery`, `session`, `config`. Tests à côté (`*.test.ts`). |
 | `web/src/ui/` | Composants d'interface. |
 | `escrow/` | Service de séquestre en Rust (axum, sqlx/Postgres, AES-256-GCM). |
-| `infra/` | Stack de dev Docker Compose : Postgres, Synapse, MAS, séquestre. |
+| `accueil/` | Service d'invitations et de création des comptes en Rust (axum, sqlx/Postgres, client admin MAS). Séparé du séquestre. |
+| `infra/` | Stack de dev Docker Compose : Postgres, Synapse, MAS, séquestre, accueil. |
 | `docs/` | `architecture.md` (flux, schémas, modèle de menace), `roadmap.md` (jalons, labels). |
 
 ## Vérifications (identiques à la CI)
@@ -41,6 +42,12 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 # test Postgres, stack lancée (cd infra && docker compose up -d postgres) :
 TEST_DATABASE_URL=postgresql://causette:causette@localhost:5432/escrow_test cargo test --locked
+
+# accueil/ (mêmes vérifications ; base de test accueil_test, créée par infra/postgres/init.sql)
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+TEST_DATABASE_URL=postgresql://causette:causette@localhost:5432/accueil_test cargo test --locked
 ```
 
 Pour tester dans un navigateur : voir « Lancer en local » dans le [README](README.md) et les comptes
@@ -71,6 +78,7 @@ Ne modifie ces fichiers que si l'issue le demande explicitement **et** qu'elle n
 
 - `web/src/matrix/auth.ts`, `client.ts`, `encryption.ts`, `recovery.ts`, `session.ts`
 - `escrow/src/cipher.rs`, la gestion de l'authentification dans `escrow/src/lib.rs`
+- `accueil/src/mas.rs` et l'authentification / le contrôle admin de `accueil/src/lib.rs` (le service détient les droits admin de MAS)
 - `infra/mas/`, `infra/synapse/`
 
 Règles qui ne se discutent pas :
