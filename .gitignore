@@ -21,3 +21,6 @@ infra/data/
 .favetto/*
 !.favetto/tasks/
 !.favetto/agent/
+
+# Migrations sqlx du service accueil (certains .gitignore globaux ignorent *.sql)
+!accueil/migrations/*.sql
