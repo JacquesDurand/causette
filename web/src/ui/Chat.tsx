@@ -5,6 +5,7 @@ import type { EncryptionStatus } from '../matrix/encryption'
 import { CreateGroupDialog } from './CreateGroupDialog'
 import { InviteMemberDialog } from './InviteMemberDialog'
 import { useClientUpdates } from './useClientUpdates'
+import { unconnectedNotice, useUnconnectedMembers } from './useUnconnectedMembers'
 import { describeInviteError } from './userId'
 
 if (import.meta.hot) {
@@ -105,6 +106,7 @@ function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; ti
   const [draft, setDraft] = useState('')
   const [inviting, setInviting] = useState(false)
   const bottom = useRef<HTMLDivElement>(null)
+  const unconnected = useUnconnectedMembers(client, room)
   const events = room.getLiveTimeline().getEvents()
 
   useEffect(() => {
@@ -150,6 +152,11 @@ function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; ti
         ))}
         <div ref={bottom} />
       </div>
+      {unconnected.length > 0 && (
+        <p className="pending-notice" role="status">
+          {unconnectedNotice(unconnected)}
+        </p>
+      )}
       <form className="composer" onSubmit={send}>
         <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Écrire un message…" aria-label="Message" />
         <button className="primary" type="submit">
