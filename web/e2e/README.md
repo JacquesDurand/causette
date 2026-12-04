@@ -3,6 +3,8 @@
 Parcours critiques (issue #16) contre la vraie stack : première connexion sans écran de chiffrement,
 échange chiffré entre deux comptes, historique relu sur un nouvel appareil grâce au séquestre,
 déconnexion qui efface les données locales.
+Scénario `historique.spec.ts` (issue #12) : invitation dans un groupe existant ; l'invité déjà connecté
+lit les messages antérieurs à son arrivée.
 
 ```bash
 cd infra && docker compose up -d --build   # stack complète, client web servi par nginx sur :8081

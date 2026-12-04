@@ -55,6 +55,21 @@ describe('CreateGroupDialog', () => {
     expect(container.querySelector('dialog')!.open).toBe(false)
   })
 
+  it('refuse une invitation mal formée avant de créer le groupe', () => {
+    const onCreate = vi.fn()
+    const onClose = vi.fn()
+    renderDialog(true, onCreate, onClose)
+    changeValue(container.querySelector('#create-group-name')!, 'Les ami·es')
+    changeValue(container.querySelector('#create-group-invite')!, 'bob')
+
+    act(() => container.querySelector('form')!.requestSubmit())
+
+    expect(onCreate).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe('Cet identifiant n’est pas valide.')
+    expect(container.querySelector('dialog')!.open).toBe(true)
+  })
+
   it('annule sans créer et vide les champs pour la prochaine ouverture', () => {
     const onCreate = vi.fn()
     const onClose = vi.fn()
