@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { MatrixClient } from 'matrix-js-sdk'
+import { MatrixError, type MatrixClient } from 'matrix-js-sdk'
 import { CryptoEvent } from 'matrix-js-sdk/lib/crypto-api'
-import { ensureEncryption, KEY_BACKUP_TIMEOUT_MS, waitForKeyBackup } from './encryption'
+import { ensureEncryption, KEY_BACKUP_TIMEOUT_MS, resetEncryptionIdentity, waitForKeyBackup } from './encryption'
 import { RecoveryKeyManager, type RecoveryKey, type RecoveryProvider } from './recovery'
 
 const KEY: RecoveryKey = { keyId: 'kid', key: new Uint8Array(32) }
@@ -114,6 +114,18 @@ describe('ensureEncryption', () => {
     // Surtout ne pas écraser l'identité existante
     expect(crypto.bootstrapCrossSigning).not.toHaveBeenCalled()
     expect(crypto.bootstrapSecretStorage).not.toHaveBeenCalled()
+  })
+
+  it('needs-recovery : ne réinitialise jamais l’identité (pas de setupNewCrossSigning) et ne touche à aucun coffre', async () => {
+    const { client, crypto, recovery, provider } = setup({ deviceReady: false }, null)
+
+    expect(await ensureEncryption(client, recovery)).toBe('needs-recovery')
+
+    const calls = [...crypto.bootstrapCrossSigning.mock.calls, ...crypto.bootstrapSecretStorage.mock.calls]
+    expect(calls).toEqual([])
+    expect(JSON.stringify(calls)).not.toContain('setupNewCrossSigning')
+    expect(provider.save).not.toHaveBeenCalled()
+    expect(crypto.restoreKeyBackup).not.toHaveBeenCalled()
   })
 
   it('appareil déjà prêt avec clé au séquestre : vérifie juste la sauvegarde', async () => {
@@ -240,5 +252,117 @@ describe('waitForKeyBackup', () => {
     const { client } = backupClient(Promise.resolve(null))
     await waitForKeyBackup(client)
     expect(client.off).toHaveBeenCalledOnce()
+  })
+})
+
+describe('resetEncryptionIdentity', () => {
+  const APPROVAL_URL = 'http://localhost:8080/account/?action=org.matrix.cross_signing_reset'
+
+  /** 401 « authentification interactive » tel que MAS le renvoie, remonté par le SDK en MatrixError. */
+  function approvalRequired(
+    params: Record<string, { url: string }> | null = {
+      'm.oauth': { url: 'http://oauth.test/' },
+      'org.matrix.cross_signing_reset': { url: APPROVAL_URL },
+    },
+  ) {
+    return new MatrixError(
+      {
+        session: 'dummy',
+        flows: [{ stages: ['m.oauth'] }, { stages: ['org.matrix.cross_signing_reset'] }],
+        ...(params ? { params } : {}),
+        error: 'Cette opération nécessite une approbation',
+      },
+      401,
+    )
+  }
+
+  /** Imite le SDK : appelle authUploadDeviceSigningKeys avec un makeRequest qui échoue ou réussit. */
+  function resetSetup(makeRequest: () => Promise<unknown>) {
+    const ctx = setup({ deviceReady: false }, null)
+    ctx.crypto.bootstrapCrossSigning.mockImplementation(async (opts: unknown) => {
+      const { authUploadDeviceSigningKeys } = opts as {
+        authUploadDeviceSigningKeys: (make: (auth: null) => Promise<unknown>) => Promise<void>
+      }
+      await authUploadDeviceSigningKeys(makeRequest)
+    })
+    return ctx
+  }
+
+  it('401 avec la page d’approbation : renvoie son adresse et ne crée ni coffre ni sauvegarde', async () => {
+    const { client, crypto, recovery, provider } = resetSetup(async () => {
+      throw approvalRequired()
+    })
+
+    expect(await resetEncryptionIdentity(client, recovery)).toEqual({ status: 'needs-approval', url: APPROVAL_URL })
+
+    expect(crypto.bootstrapCrossSigning).toHaveBeenCalledWith(
+      expect.objectContaining({ setupNewCrossSigning: true, authUploadDeviceSigningKeys: expect.any(Function) }),
+    )
+    expect(crypto.bootstrapSecretStorage).not.toHaveBeenCalled()
+    expect(provider.save).not.toHaveBeenCalled()
+  })
+
+  it('401 avec seulement m.oauth : utilise son adresse', async () => {
+    const { client, recovery } = resetSetup(async () => {
+      throw approvalRequired({ 'm.oauth': { url: 'https://mas.test/account/?action=x' } })
+    })
+    expect(await resetEncryptionIdentity(client, recovery)).toEqual({
+      status: 'needs-approval',
+      url: 'https://mas.test/account/?action=x',
+    })
+  })
+
+  it('401 sans adresse exploitable : échec géré, sans coffre ni sauvegarde', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    for (const params of [null, { 'm.oauth': { url: 'javascript:alert(1)' } }]) {
+      const { client, crypto, recovery } = resetSetup(async () => {
+        throw approvalRequired(params)
+      })
+      expect(await resetEncryptionIdentity(client, recovery)).toEqual({ status: 'failed' })
+      expect(crypto.bootstrapSecretStorage).not.toHaveBeenCalled()
+    }
+  })
+
+  it('autre erreur (réseau, 500) : échec géré', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { client, crypto, recovery } = resetSetup(async () => {
+      throw new MatrixError({ error: 'boum' }, 500)
+    })
+    expect(await resetEncryptionIdentity(client, recovery)).toEqual({ status: 'failed' })
+    expect(crypto.bootstrapSecretStorage).not.toHaveBeenCalled()
+  })
+
+  it('approuvé : remplace l’identité, crée coffre et sauvegarde, dépose la nouvelle clé au séquestre', async () => {
+    const makeRequest = vi.fn(async () => ({}))
+    const { client, crypto, recovery, provider } = resetSetup(makeRequest)
+
+    expect(await resetEncryptionIdentity(client, recovery)).toEqual({ status: 'ready' })
+
+    expect(makeRequest).toHaveBeenCalledWith(null)
+    expect(crypto.bootstrapCrossSigning).toHaveBeenCalledOnce()
+    expect(crypto.bootstrapSecretStorage).toHaveBeenCalledWith(
+      expect.objectContaining({ setupNewSecretStorage: true, setupNewKeyBackup: true }),
+    )
+    expect(provider.save).toHaveBeenCalledWith(KEY)
+  })
+
+  it('refus puis approbation : le second appel va jusqu’au bout', async () => {
+    let approved = false
+    const { client, crypto, recovery } = resetSetup(async () => {
+      if (!approved) throw approvalRequired()
+      return {}
+    })
+
+    expect((await resetEncryptionIdentity(client, recovery)).status).toBe('needs-approval')
+    approved = true
+    expect(await resetEncryptionIdentity(client, recovery)).toEqual({ status: 'ready' })
+    expect(crypto.bootstrapSecretStorage).toHaveBeenCalledOnce()
+  })
+
+  it('le dépôt au séquestre échoue : pas « prêt »', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { client, recovery, provider } = resetSetup(async () => ({}))
+    provider.save.mockRejectedValueOnce(new Error('séquestre HS'))
+    expect(await resetEncryptionIdentity(client, recovery)).toEqual({ status: 'failed' })
   })
 })

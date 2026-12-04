@@ -14,6 +14,11 @@ export type EncryptionStatus =
   | 'ready' // cet appareil est de confiance et la sauvegarde des clés est active
   | 'needs-recovery' // compte existant mais aucune clé de récupération disponible
 
+export type ResetResult =
+  | { status: 'ready' } // nouvelle identité, nouveau coffre et nouvelle sauvegarde : l'appareil est prêt
+  | { status: 'needs-approval'; url: string } // le serveur demande une approbation sur la page `url`
+  | { status: 'failed' } // échec inattendu (ou page d'approbation introuvable) : rien n'est terminé
+
 export const KEY_BACKUP_TIMEOUT_MS = 12_000
 
 /**
@@ -107,4 +112,72 @@ async function repairEscrow(crypto: CryptoApi): Promise<void> {
     setupNewSecretStorage: true,
   })
   console.info('Séquestre réparé depuis cet appareil')
+}
+
+/** Les deux clés `params` sous lesquelles MAS (MSC4312) publie l'adresse de la page d'approbation. */
+const APPROVAL_PARAMS = ['org.matrix.cross_signing_reset', 'm.oauth'] as const
+
+/**
+ * Lit la réponse 401 « authentification interactive » du serveur. Le SDK la remonte en `MatrixError`
+ * (`httpStatus`, `data` = corps JSON brut avec `flows` et `params`). Renvoie `undefined` si l'erreur
+ * n'est pas un 401, et `{ url: undefined }` s'il n'y a pas d'adresse exploitable.
+ */
+function readApprovalRequest(e: unknown): { url: string | undefined } | undefined {
+  const err = e as { httpStatus?: number; data?: { params?: Record<string, { url?: unknown } | undefined> } } | null
+  if (err?.httpStatus !== 401) return undefined
+  for (const key of APPROVAL_PARAMS) {
+    const url = err.data?.params?.[key]?.url
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) return { url }
+  }
+  return { url: undefined }
+}
+
+/**
+ * Parcours « tout perdu » : remplace l'identité de chiffrement du compte, puis crée un nouveau coffre
+ * et une nouvelle sauvegarde, comme pour un tout premier appareil. L'historique d'avant est perdu.
+ *
+ * À n'appeler QUE sur un clic explicite de la personne (jamais depuis `ensureEncryption`) : c'est la seule
+ * exception à la règle « ne jamais écraser une identité existante ».
+ *
+ * Avec MAS, le remplacement est refusé (401) tant que la personne n'a pas approuvé sur une page de MAS :
+ * on renvoie alors `needs-approval` avec l'adresse lue dans la réponse, et l'appelant rappelle cette
+ * fonction une fois l'approbation faite.
+ */
+export async function resetEncryptionIdentity(client: MatrixClient, recovery: RecoveryKeyManager): Promise<ResetResult> {
+  const crypto = client.getCrypto()
+  if (!crypto) return { status: 'failed' }
+
+  let approval: { url: string | undefined } | undefined
+  try {
+    await crypto.bootstrapCrossSigning({
+      setupNewCrossSigning: true,
+      // Le SDK appelle ce rappel avec `makeRequest` ; un 401 en sort sous forme de MatrixError, que le SDK
+      // relance tel quel (OutgoingRequestProcessor.makeRequestWithUIA) : on le note avant de le laisser passer.
+      authUploadDeviceSigningKeys: async (makeRequest) => {
+        try {
+          await makeRequest(null)
+        } catch (e) {
+          approval = readApprovalRequest(e) ?? approval
+          throw e
+        }
+      },
+    })
+  } catch (e) {
+    if (approval?.url) return { status: 'needs-approval', url: approval.url }
+    console.error('Réinitialisation du chiffrement impossible', approval ? 'adresse d’approbation absente' : e)
+    return { status: 'failed' }
+  }
+
+  try {
+    await crypto.bootstrapSecretStorage({
+      createSecretStorageKey: () => crypto.createRecoveryKeyFromPassphrase(),
+      setupNewSecretStorage: true,
+      setupNewKeyBackup: true,
+    })
+    await recovery.flush()
+  } catch (e) {
+    console.error('Réinitialisation du chiffrement impossible', e)
+    return { status: 'failed' }
+  }
+  return { status: 'ready' }
 }

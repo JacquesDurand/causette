@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventType, KnownMembership, MsgType, Preset, type MatrixClient, type MatrixEvent, type Room } from 'matrix-js-sdk'
 import { getConfig } from '../matrix/config'
-import type { EncryptionStatus } from '../matrix/encryption'
 import { CreateGroupDialog } from './CreateGroupDialog'
 import { InviteMemberDialog } from './InviteMemberDialog'
 import { useClientUpdates } from './useClientUpdates'
@@ -14,11 +13,10 @@ if (import.meta.hot) {
 
 interface Props {
   client: MatrixClient
-  encryption: EncryptionStatus
   onLogout: () => void
 }
 
-export function Chat({ client, encryption, onLogout }: Props) {
+export function Chat({ client, onLogout }: Props) {
   const tick = useClientUpdates(client)
   const [selected, setSelected] = useState<string | null>(null)
   const [creatingGroup, setCreatingGroup] = useState(false)
@@ -75,9 +73,6 @@ export function Chat({ client, encryption, onLogout }: Props) {
             Se déconnecter
           </button>
         </header>
-        {encryption === 'needs-recovery' && (
-          <p className="warning">Cet appareil n’a pas encore accès à vos anciens messages.</p>
-        )}
         <button className="primary" onClick={() => setCreatingGroup(true)}>
           + Nouveau groupe
         </button>

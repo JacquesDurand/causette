@@ -3,11 +3,13 @@ import type { MatrixClient } from 'matrix-js-sdk'
 import { completeLogin, isLoginCallback, startLogin } from './matrix/auth'
 import { startMatrixClient, stopMatrixClient } from './matrix/client'
 import { APP_NAME, getConfig } from './matrix/config'
-import { ensureEncryption, waitForKeyBackup, type EncryptionStatus } from './matrix/encryption'
+import { ensureEncryption, resetEncryptionIdentity, waitForKeyBackup, type EncryptionStatus, type ResetResult } from './matrix/encryption'
 import { startHistoryCatchup } from './matrix/historyCatchup'
+import type { RecoveryKeyManager } from './matrix/recovery'
 import { loadSession, scheduleWipeAndReload, wipeIfPending, type WipeReason } from './matrix/session'
 import { Chat } from './ui/Chat'
 import { OtherTabScreen } from './ui/OtherTabScreen'
+import { ResetEncryptionScreen } from './ui/ResetEncryptionScreen'
 import { UnsupportedBrowserScreen } from './ui/UnsupportedBrowserScreen'
 import { useTabLock } from './ui/useTabLock'
 
@@ -24,6 +26,9 @@ interface ClientRun {
   cancelled: boolean
   client: MatrixClient | null
   initialization: Promise<void> | null
+  recovery: RecoveryKeyManager | null
+  // Réinitialisation du chiffrement en cours (lancée par un clic) : à attendre avant d'arrêter le client.
+  reset: Promise<unknown> | null
   stopHistoryCatchup: (() => void) | null
 }
 
@@ -43,6 +48,7 @@ export default function App() {
     run.stopHistoryCatchup = null
     setState({ kind: 'loading', message: 'Chargement…' })
     await run.initialization
+    await run.reset
     const client = run.client
     run.client = null
     if (client) await stopMatrixClient(client)
@@ -57,6 +63,8 @@ export default function App() {
     if (run) run.stopHistoryCatchup = null
     setState({ kind: 'loading', message: 'Déconnexion…' })
 
+    await run?.reset // ne pas couper une réinitialisation en plein milieu
+
     // Les dernières sessions Megolm doivent partir avant la révocation et l'effacement local.
     await waitForKeyBackup(client)
     if (reason === 'logout') {
@@ -67,10 +75,27 @@ export default function App() {
     scheduleWipeAndReload(reason)
   }, [])
 
+  // Appelé uniquement par le clic « Continuer » de l'écran de réinitialisation.
+  const resetEncryption = useCallback(async (): Promise<ResetResult> => {
+    const run = runRef.current
+    const client = run?.client
+    if (!run || !client || !run.recovery || closingRef.current) return { status: 'failed' }
+    const reset = resetEncryptionIdentity(client, run.recovery)
+    run.reset = reset.catch(() => {})
+    const result = await reset
+    // Déconnexion ou changement d'onglet pendant la réinitialisation : on ne touche plus à l'interface.
+    if (result.status === 'ready' && !closingRef.current && !run.cancelled && runRef.current === run) {
+      // Même départ que pour un appareil prêt dès le démarrage : le rattrapage d'historique peut commencer.
+      run.stopHistoryCatchup = startHistoryCatchup(client).stop
+      setState({ kind: 'ready', client, encryption: 'ready' })
+    }
+    return result
+  }, [])
+
   useEffect(() => {
     if (tabs.state !== 'active') return
     closingRef.current = false
-    const run: ClientRun = { cancelled: false, client: null, initialization: null, stopHistoryCatchup: null }
+    const run: ClientRun = { cancelled: false, client: null, initialization: null, recovery: null, reset: null, stopHistoryCatchup: null }
     runRef.current = run
     const current = () => !closingRef.current && !run.cancelled && runRef.current === run
     const show = (next: AppState) => {
@@ -103,6 +128,7 @@ export default function App() {
           },
           { onClientCreated: (client) => (run.client = client) },
         )
+        run.recovery = recovery
         if (!current()) return
         if (import.meta.env.DEV) Object.assign(window, { mx: client }) // debug console
         const encryption = await ensureEncryption(client, recovery)
@@ -182,6 +208,9 @@ export default function App() {
         </main>
       )
     case 'ready':
-      return <Chat client={state.client} encryption={state.encryption} onLogout={() => closeSession(state.client, 'logout')} />
+      if (state.encryption === 'needs-recovery') {
+        return <ResetEncryptionScreen onReset={resetEncryption} onLogout={() => closeSession(state.client, 'logout')} />
+      }
+      return <Chat client={state.client} onLogout={() => closeSession(state.client, 'logout')} />
   }
 }
