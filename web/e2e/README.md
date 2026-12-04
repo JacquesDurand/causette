@@ -7,6 +7,10 @@ Scénarios `historique.spec.ts` (issues #12 et #65) : invitation dans un groupe 
 connecté lit les messages antérieurs à son arrivée, et un invité qui ne s'est jamais connecté avant
 l'invitation lit le message envoyé avant sa première arrivée grâce au rattrapage par l'invitant (#65) ; le bandeau
 signale un invité qui ne s'est jamais connecté, puis disparaît à sa première connexion (#66).
+Scénario `reinitialisation.spec.ts` (issue #10) : séquestre vidé après une première connexion (`DELETE /v1/recovery-key`
+avec le jeton de la session), puis nouvel appareil : écran « Vos anciens messages… », étape de confirmation, page
+d'approbation de MAS ouverte dans un nouvel onglet (« Terminer la réinitialisation »), appli prête, message envoyé ;
+un troisième appareil se connecte ensuite sans aucun écran.
 
 ```bash
 cd infra && docker compose up -d --build   # stack complète, client web servi par nginx sur :8081

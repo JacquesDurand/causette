@@ -175,7 +175,7 @@ flowchart TD
     C -->|Non| D{"Le séquestre a-t-il<br/>une clé pour ce compte ?"}
     D -->|Oui| D1["Ouvrir le coffre avec la clé,<br/>importer les clés de signature,<br/>signer cet appareil,<br/>charger la clé de sauvegarde"]
     D1 --> BK
-    D -->|Non| NR(["needs-recovery<br/>⚠️ parcours « tout perdu » à faire"])
+    D -->|Non| NR(["needs-recovery<br/>écran Causette, puis réinitialisation<br/>après un clic (voir « Tout perdu » ci-dessous)"])
 
     C -->|Oui| E{"Le séquestre a-t-il<br/>une clé pour ce compte ?"}
     E -->|Oui| BK
@@ -193,6 +193,20 @@ Deux garde-fous importants, couverts par les tests :
 
 - On **ne recrée jamais** une identité ou une sauvegarde existante, ce qui rendrait l'historique illisible.
 - Au premier appareil, on **attend** que le séquestre ait confirmé le dépôt. Sinon on pourrait se retrouver avec un compte dont la clé n'existe nulle part.
+
+### Tout perdu : `needs-recovery` (issue #10)
+
+Le compte a déjà une identité, mais cet appareil n'est pas de confiance et le séquestre n'a aucune clé : l'ancien historique est définitivement illisible ici, et sans nouvelle identité cet appareil ne serait pas reconnu par les autres membres (il ne recevrait pas les nouveaux messages). `ensureEncryption` ne fait rien d'autre que renvoyer `needs-recovery` : il n'écrase jamais rien. C'est la seule exception à la règle « ne jamais écraser une identité », et elle n'a lieu **qu'après un clic** de la personne.
+
+1. `App` affiche à la place de la conversation l'écran `ResetEncryptionScreen` : « Vos anciens messages ne pourront pas être relus sur cet appareil. Les nouveaux fonctionneront normalement. », boutons « Continuer » et « Se déconnecter » (pas de « Plus tard »).
+2. « Continuer » appelle `resetEncryptionIdentity` (fonction séparée, appelée uniquement depuis l'interface) : retrait de l'identifiant du coffre par défaut (l'ancien coffre est inutilisable et le SDK exigerait sa clé pour y ranger les nouvelles), puis `bootstrapCrossSigning({ setupNewCrossSigning: true, authUploadDeviceSigningKeys })`.
+3. **Contrainte MAS** (vérifiée avec MAS 1.30) : remplacer une identité existante (`POST /keys/device_signing/upload`) est refusé en 401 tant que la personne n'a pas approuvé la réinitialisation dans MAS. La réponse contient `params["org.matrix.cross_signing_reset"].url` (sinon `params["m.oauth"].url`) : l'adresse de la page d'approbation, qui fait partie de l'interface React de MAS et ne peut pas être remplacée (elle est en français mais technique). La fonction renvoie alors `{ status: 'needs-approval', url }` (l'adresse n'est jamais codée en dur, et doit être en http(s)).
+4. L'écran affiche l'étape « Dernière étape : confirmez sur la page qui va s’ouvrir. » avec « Ouvrir la page de confirmation » (nouvel onglet) et « C’est fait », qui rappelle la fonction. Encore refusé : l'étape reste, avec un message simple.
+5. Une fois la nouvelle identité acceptée : `bootstrapSecretStorage` (nouveau coffre + nouvelle sauvegarde) et dépôt de la nouvelle clé au séquestre (`recovery.flush()`), comme pour un premier appareil. L'état passe à `ready` et le rattrapage d'historique démarre. Le nouveau coffre n'est créé qu'après l'acceptation, pour qu'un abandon pendant l'approbation laisse le compte dans le même état (toujours `needs-recovery`) et non avec une clé au séquestre qui ne correspond à rien.
+
+Changement d'onglet ou déconnexion pendant la réinitialisation : `App` attend la fin de l'opération en cours avant d'arrêter le client, et n'affiche rien ni ne démarre de rattrapage ensuite.
+
+Voies écartées pour l'instant : l'API GraphQL de MAS avec le jeton de l'appli (il faudrait `graphql.undocumented_oauth2_access` et un droit large `urn:mas:graphql:*`) ; l'approbation par un service serveur avec un accès administrateur (à revoir avec le back-office admin, #13). Pas d'alerte à l'administrateur pour l'instant.
 
 ---
 
