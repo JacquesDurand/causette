@@ -1,0 +1,86 @@
+name: accueil
+
+# Sans filtre de chemins : ces jobs sont exigés par la protection de main,
+# ils doivent donc toujours rendre un statut.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: accueil
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  accueil:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: causette
+          POSTGRES_PASSWORD: causette
+          POSTGRES_DB: accueil_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U causette"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Obligatoire : en CI, tests/pg_store.rs échoue s'il n'est pas défini
+      TEST_DATABASE_URL: postgresql://causette:causette@localhost:5432/accueil_test
+    steps:
+      # actions/checkout ne gère pas les dépôts SHA-256 : il initialise un dépôt SHA-1
+      # et ne trouve pas nos commits. Dépôt public, pas besoin d'authentification.
+      - name: Checkout (dépôt SHA-256)
+        working-directory: .
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --no-tags --depth=1 origin "+$GITHUB_REF:refs/remotes/origin/ci"
+          git checkout -q --detach origin/ci
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: accueil
+
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  accueil-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # actions/checkout ne gère pas les dépôts SHA-256 : il initialise un dépôt SHA-1
+      # et ne trouve pas nos commits. Dépôt public, pas besoin d'authentification.
+      - name: Checkout (dépôt SHA-256)
+        working-directory: .
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --no-tags --depth=1 origin "+$GITHUB_REF:refs/remotes/origin/ci"
+          git checkout -q --detach origin/ci
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: accueil
+          push: false
+          cache-from: type=gha,scope=accueil
+          cache-to: type=gha,mode=max,scope=accueil
