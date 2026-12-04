@@ -87,7 +87,21 @@ gh pr checks "$pr" --repo "$repo"
      accessibilité (éléments natifs, clavier, libellés, contraste clair et sombre).
    - **Description** : les vérifications cochées et les affirmations de la PR sont-elles
      vraies ?
-6. Publie **un seul** commentaire de revue, en français :
+6. Classe chaque point selon sa gravité réelle, pas selon la seule possibilité qu'il
+   se produise :
+   - **À corriger** (bloquant) : bug ou régression qu'une personne rencontrera dans
+     un usage normal, faille de sécurité ou fuite de données, perte de données ou
+     d'historique, règle d'`AGENTS.md` enfreinte, CI en échec, test absent pour le
+     comportement demandé.
+   - **Suggestions** (non bloquant) : cas limite très improbable (enchaînement
+     d'actions rapides, ordre d'arrivée inhabituel de réponses réseau…) **et** sans
+     conséquence grave : au pire un message affiché au mauvais moment ou perdu,
+     corrigé en rechargeant ou en recommençant. Décris-le avec sa correction, le
+     mainteneur décidera.
+   Lors d'une nouvelle relecture, ne transforme pas en « À corriger » un cas de
+   cette seconde catégorie découvert en vérifiant les corrections : le verdict
+   reste ✅ si tous les points bloquants précédents sont traités.
+7. Publie **un seul** commentaire de revue, en français :
    `gh pr review {{ input.pr_number }} --repo JacquesDurand/causette --comment --body-file <fichier>`
    (écris le fichier hors du dépôt, par ex. dans `/tmp`). Forme :
 
