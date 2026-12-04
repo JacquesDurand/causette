@@ -4,6 +4,7 @@ import { completeLogin, isLoginCallback, startLogin } from './matrix/auth'
 import { startMatrixClient, stopMatrixClient } from './matrix/client'
 import { APP_NAME, getConfig } from './matrix/config'
 import { ensureEncryption, waitForKeyBackup, type EncryptionStatus } from './matrix/encryption'
+import { startHistoryCatchup } from './matrix/historyCatchup'
 import { loadSession, scheduleWipeAndReload, wipeIfPending, type WipeReason } from './matrix/session'
 import { Chat } from './ui/Chat'
 import { OtherTabScreen } from './ui/OtherTabScreen'
@@ -23,6 +24,7 @@ interface ClientRun {
   cancelled: boolean
   client: MatrixClient | null
   initialization: Promise<void> | null
+  stopHistoryCatchup: (() => void) | null
 }
 
 export default function App() {
@@ -37,6 +39,8 @@ export default function App() {
     if (!run) return
     run.cancelled = true
     runRef.current = null
+    run.stopHistoryCatchup?.()
+    run.stopHistoryCatchup = null
     setState({ kind: 'loading', message: 'Chargement…' })
     await run.initialization
     const client = run.client
@@ -48,6 +52,9 @@ export default function App() {
   const closeSession = useCallback(async (client: MatrixClient, reason: WipeReason) => {
     if (closingRef.current) return
     closingRef.current = true
+    const run = runRef.current
+    run?.stopHistoryCatchup?.()
+    if (run) run.stopHistoryCatchup = null
     setState({ kind: 'loading', message: 'Déconnexion…' })
 
     // Les dernières sessions Megolm doivent partir avant la révocation et l'effacement local.
@@ -63,7 +70,7 @@ export default function App() {
   useEffect(() => {
     if (tabs.state !== 'active') return
     closingRef.current = false
-    const run: ClientRun = { cancelled: false, client: null, initialization: null }
+    const run: ClientRun = { cancelled: false, client: null, initialization: null, stopHistoryCatchup: null }
     runRef.current = run
     const current = () => !closingRef.current && !run.cancelled && runRef.current === run
     const show = (next: AppState) => {
@@ -100,6 +107,8 @@ export default function App() {
         if (import.meta.env.DEV) Object.assign(window, { mx: client }) // debug console
         const encryption = await ensureEncryption(client, recovery)
         if (!current()) return
+        // Le SDK exige un appareil signé pour construire et envoyer le paquet d'historique.
+        if (encryption === 'ready') run.stopHistoryCatchup = startHistoryCatchup(client).stop
         setState({ kind: 'ready', client, encryption })
       } catch (e) {
         console.error(e)

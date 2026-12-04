@@ -398,14 +398,15 @@ sequenceDiagram
 | Volet | Issue | Quoi |
 |---|---|---|
 | A | #12 | Bouton « Inviter quelqu'un » dans l'en-tête du groupe, qui passe par `client.invite`. À la création, `createRoom` sans `invite`, puis `client.invite` pour chaque personne. |
-| B | #59 | **Rattrapage à l'arrivée** : quand une personne que j'ai invitée rejoint le groupe (événement `m.room.member` → `join`), mon appareil relance `shareRoomHistoryWithUser(roomId, userId)`. Elle a forcément un appareil à ce moment, puisqu'elle a dû se connecter pour cliquer sur « Rejoindre ». Son client attend encore le paquet de l'invitant et l'importe. |
+| B | #65 | **Rattrapage à l'arrivée** : quand une personne que j'ai invitée rejoint le groupe (événement `m.room.member` → `join`), mon appareil relance `shareRoomHistoryWithUser(roomId, userId)`. Elle a forcément un appareil à ce moment, puisqu'elle a dû se connecter pour cliquer sur « Rejoindre ». Son client attend encore le paquet de l'invitant et l'importe. |
 | C | #59 | **Garde-fou en attendant** : dans un groupe où un membre invité n'a encore aucun appareil, un bandeau prévient l'auteur : « Marie ne s'est pas encore connectée : elle lira ce message quand vous serez tous les deux en ligne. » (texte à affiner une fois B en place). |
 
 Points de conception du volet B :
 
 - **Qui relance ?** Seuls les appareils de **l'invitant** : l'invité n'accepte un paquet que de lui. Si l'invitant n'est pas en ligne au moment de l'arrivée, le rattrapage se fait à sa prochaine ouverture de Causette. Il faut donc traiter les arrivées survenues hors ligne (parcourir les membres arrivés depuis la dernière fois) et retenir les rattrapages déjà faits, pour ne pas renvoyer un paquet à chaque démarrage.
+- **Fenêtre de 24 heures** : matrix-js-sdk 45.2.0 accepte le paquet de l'invitant pendant **24 h après l'arrivée** (`MAX_INVITE_ACCEPTANCE_MS_FOR_KEY_BUNDLE = 24 * 60 * 60 * 1000`). Le paquet peut arriver pendant une synchro ou être réessayé au démarrage dans cette fenêtre. Au-delà, le rattrapage est inutile : le parcours initial ignore les arrivées plus anciennes.
 - **Doublons** : relancer le partage alors que l'invité avait déjà reçu le paquet est sans danger (clés déjà connues).
-- **Visibilité** : ne rien relancer si le groupe n'est pas (ou plus) en `shared`, comme le fait `client.invite`.
+- **Visibilité** : ne rien relancer si le groupe est en `joined` ou `invited`, comme le fait `client.invite`.
 
 ### Garanties de sécurité
 
@@ -416,5 +417,4 @@ Points de conception du volet B :
 
 ### À vérifier pendant la mise en œuvre
 
-- ⚠️ Combien de temps le client de l'invité reste « en attente d'un paquet » après avoir rejoint (stocké par le crypto Rust via `storeRoomPendingKeyBundle`, durée non documentée) : condition du rattrapage différé quand l'invitant est hors ligne.
-- ⚠️ MSC4268 n'est pas encore dans la spécification Matrix stable : surveiller les changements à chaque montée de matrix-js-sdk. Les tests de bout en bout (`web/e2e`) doivent couvrir les deux scénarios : invitation dans un groupe existant, et membre invité avant sa première connexion.
+- ⚠️ MSC4268 n'est pas encore dans la spécification Matrix stable : surveiller les changements à chaque montée de matrix-js-sdk. Les tests de bout en bout (`web/e2e`) couvrent les deux scénarios : invitation dans un groupe existant, et membre invité avant sa première connexion. Un test surveille aussi la présence de `shareRoomHistoryWithUser`, méthode interne de `RustCrypto` utilisée faute d'exposition dans `CryptoApi`.

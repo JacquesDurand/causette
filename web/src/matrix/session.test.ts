@@ -62,6 +62,7 @@ describe('nettoyage local', () => {
     await createDb('autre-appli')
     localStorage.setItem('mxjssdk_memory_filter_FILTER_SYNC_@alice:localhost', '0')
     localStorage.setItem('causette.recovery.@alice:localhost', 'ancienne clé locale')
+    localStorage.setItem('causette.historyCatchup.%40alice%3Alocalhost', '{"!groupe:localhost":["@bob:localhost"]}')
     localStorage.setItem('causette.clientId.http://localhost:8080/', 'client')
 
     scheduleWipeAndReload('logout')
