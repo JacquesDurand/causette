@@ -277,8 +277,11 @@ describe('resetEncryptionIdentity', () => {
   }
 
   /** Imite le SDK : appelle authUploadDeviceSigningKeys avec un makeRequest qui échoue ou réussit. */
+  const setDefaultKeyId = vi.fn(async (_id: string | null) => {})
   function resetSetup(makeRequest: () => Promise<unknown>) {
+    setDefaultKeyId.mockReset()
     const ctx = setup({ deviceReady: false }, null)
+    ;(ctx.client as unknown as { secretStorage: unknown }).secretStorage = { setDefaultKeyId }
     ctx.crypto.bootstrapCrossSigning.mockImplementation(async (opts: unknown) => {
       const { authUploadDeviceSigningKeys } = opts as {
         authUploadDeviceSigningKeys: (make: (auth: null) => Promise<unknown>) => Promise<void>
@@ -287,6 +290,16 @@ describe('resetEncryptionIdentity', () => {
     })
     return ctx
   }
+
+  it('retire l’ancien coffre par défaut avant de remplacer l’identité (sinon le SDK exige son ancienne clé)', async () => {
+    const order: string[] = []
+    const { client, crypto, recovery } = resetSetup(async () => ({}))
+    setDefaultKeyId.mockImplementation(async () => void order.push('setDefaultKeyId'))
+    crypto.bootstrapCrossSigning.mockImplementation(async () => void order.push('bootstrapCrossSigning'))
+    await resetEncryptionIdentity(client, recovery)
+    expect(setDefaultKeyId).toHaveBeenCalledWith(null)
+    expect(order).toEqual(['setDefaultKeyId', 'bootstrapCrossSigning'])
+  })
 
   it('401 avec la page d’approbation : renvoie son adresse et ne crée ni coffre ni sauvegarde', async () => {
     const { client, crypto, recovery, provider } = resetSetup(async () => {

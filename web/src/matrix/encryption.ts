@@ -149,6 +149,11 @@ export async function resetEncryptionIdentity(client: MatrixClient, recovery: Re
 
   let approval: { url: string | undefined } | undefined
   try {
+    // L'ancien coffre est inutilisable (on n'en a plus la clé) mais le SDK tenterait d'y ranger les nouvelles
+    // clés de signature et échouerait. On retire son identifiant par défaut (comme le fait le SDK lui-même),
+    // ce qui est sans effet tant que rien d'autre n'est créé : sans approbation, le compte reste « à récupérer ».
+    // Le nouveau coffre (et sa clé au séquestre) n'est créé qu'une fois la nouvelle identité acceptée.
+    await client.secretStorage.setDefaultKeyId(null)
     await crypto.bootstrapCrossSigning({
       setupNewCrossSigning: true,
       // Le SDK appelle ce rappel avec `makeRequest` ; un 401 en sort sous forme de MatrixError, que le SDK
