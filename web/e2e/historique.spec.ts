@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectNoCryptoJargon, login, openGroup, registerUser, waitForKeyBackup, type TestUser } from './helpers'
+import { expectNoCryptoJargon, login, openGroup, registerUser, type TestUser } from './helpers'
 
 let alice: TestUser
 let bob: TestUser
@@ -28,9 +28,6 @@ test('un nouveau membre invité lit l’historique antérieur à son arrivée', 
   const message = `Avant l’arrivée de Bob (${Date.now().toString(36)})`
   await alicePage.getByLabel('Message').fill(message)
   await alicePage.getByRole('button', { name: 'Envoyer' }).click()
-
-  // La clé Megolm doit être dans la sauvegarde AVANT l'invitation : le paquet MSC4268 en est construit.
-  await waitForKeyBackup(alicePage, 1)
 
   await alicePage.getByRole('button', { name: 'Inviter quelqu’un' }).click()
   await alicePage.getByLabel('Identifiant de la personne').fill(bob.mxid)
