@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import type { MatrixClient, Room } from 'matrix-js-sdk'
+import { ClientEvent, type MatrixClient, type Room } from 'matrix-js-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Chat } from './Chat'
 
@@ -33,16 +33,17 @@ function fakeRoom(roomId: string, name: string) {
 }
 
 function fakeClient() {
-  const listeners = new Set<() => void>()
+  const listeners = new Map<unknown, Set<() => void>>()
   const rooms = new Map<string, Room>([['!bureau:test', fakeRoom('!bureau:test', 'Bureau')]])
   let created = 0
   return {
-    on: vi.fn((_event: unknown, listener: () => void) => {
-      listeners.add(listener)
+    on: vi.fn((event: unknown, listener: () => void) => {
+      listeners.set(event, (listeners.get(event) ?? new Set()).add(listener))
     }),
-    off: vi.fn((_event: unknown, listener: () => void) => {
-      listeners.delete(listener)
+    off: vi.fn((event: unknown, listener: () => void) => {
+      listeners.get(event)?.delete(listener)
     }),
+    getCrypto: () => undefined,
     getRooms: () => [...rooms.values()],
     getRoom: (roomId: string) => rooms.get(roomId) ?? null,
     getUser: () => undefined,
@@ -52,7 +53,7 @@ function fakeClient() {
       created += 1
       const roomId = `!nouveau${created}:test`
       rooms.set(roomId, fakeRoom(roomId, name))
-      listeners.forEach((listener) => listener())
+      listeners.get(ClientEvent.Room)?.forEach((listener) => listener())
       return { room_id: roomId }
     }),
     invite: vi.fn<(roomId: string, userId: string) => Promise<unknown>>(async () => ({})),

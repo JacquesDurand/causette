@@ -84,3 +84,38 @@ test('un membre invité avant sa toute première connexion lit le message envoy�
   await aliceContext.close()
   await bobContext.close()
 })
+
+test('le bandeau signale un membre invité qui ne s’est jamais connecté, puis disparaît à sa première connexion', async ({ browser }) => {
+  const bannerAlice = registerUser('alice-banner', 'Alice bandeau')
+  const bannerBob = registerUser('bob-banner', 'Bob Banner')
+  const aliceContext = await browser.newContext()
+  const alicePage = await aliceContext.newPage()
+  await login(alicePage, bannerAlice)
+
+  const group = `Groupe bandeau ${Date.now().toString(36)}`
+  await alicePage.getByRole('button', { name: '+ Nouveau groupe' }).click()
+  await alicePage.getByLabel('Nom du groupe').fill(group)
+  await alicePage.getByRole('button', { name: 'Créer' }).click()
+  await expect(alicePage.getByRole('heading', { name: group })).toBeVisible()
+
+  await alicePage.getByRole('button', { name: 'Inviter quelqu’un' }).click()
+  await alicePage.getByLabel('Identifiant de la personne').fill(bannerBob.mxid)
+  await alicePage.getByRole('button', { name: 'Inviter', exact: true }).click()
+  await expect(alicePage.getByRole('dialog')).toBeHidden()
+
+  await expect(alicePage.getByRole('status')).toContainText('Bob Banner ne s’est pas encore connecté·e.')
+  await expectNoCryptoJargon(alicePage)
+
+  // Bob se connecte pour la toute première fois : son appareil apparaît chez Alice.
+  const bobContext = await browser.newContext()
+  const bobPage = await bobContext.newPage()
+  await login(bobPage, bannerBob)
+  await openGroup(bobPage, group)
+  await bobPage.getByRole('button', { name: 'Rejoindre' }).click()
+  await expect(bobPage.getByRole('heading', { name: group })).toBeVisible()
+
+  await expect(alicePage.getByRole('status')).toHaveCount(0)
+
+  await aliceContext.close()
+  await bobContext.close()
+})

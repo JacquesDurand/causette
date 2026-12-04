@@ -28,6 +28,12 @@ describe('index.css', () => {
     expect(css).toMatch(/\.error\s*\{\s*color:\s*var\(--error\);?\s*\}/)
   })
 
+  it("affiche le bandeau des membres non connectés en --text sur --panel, lisible en clair comme en sombre", () => {
+    expect(css).toMatch(/\.pending-notice\s*\{[^}]*color:\s*var\(--text\);?[^}]*\}/)
+    expect(css).toMatch(/\.pending-notice\s*\{[^}]*background:\s*var\(--panel\);?[^}]*\}/)
+    expect(css).not.toMatch(/\.pending-notice\s*\{[^}]*color:\s*var\(--muted\)/)
+  })
+
   it("dérive la couleur des bulles propres de l'accent, en clair comme en sombre", () => {
     const derived = css.match(/--bubble-mine:\s*color-mix\(in srgb,\s*var\(--accent\)\s*\d+%,\s*var\(--bg\)\)/g) ?? []
     expect(derived).toHaveLength(2)

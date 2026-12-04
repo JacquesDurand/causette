@@ -5,7 +5,8 @@ Parcours critiques (issue #16) contre la vraie stack : première connexion sans 
 déconnexion qui efface les données locales.
 Scénarios `historique.spec.ts` (issues #12 et #65) : invitation dans un groupe existant ; l'invité déjà
 connecté lit les messages antérieurs à son arrivée, et un invité qui ne s'est jamais connecté avant
-l'invitation lit le message envoyé avant sa première arrivée grâce au rattrapage par l'invitant.
+l'invitation lit le message envoyé avant sa première arrivée grâce au rattrapage par l'invitant (#65) ; le bandeau
+signale un invité qui ne s'est jamais connecté, puis disparaît à sa première connexion (#66).
 
 ```bash
 cd infra && docker compose up -d --build   # stack complète, client web servi par nginx sur :8081
