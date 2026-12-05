@@ -71,6 +71,10 @@ services:
       MAS_URL: http://mas:8080
       MAS_CLIENT_ID: 01KT7ACC3E1HDEV0000000000A
       MAS_CLIENT_SECRET_FILE: /secrets/accueil_client_secret
+      # Robot et groupe commun (valeurs par défaut, réglables par organisation)
+      BOT_USERNAME: causette
+      BOT_DISPLAY_NAME: Causette
+      COMMON_GROUP_NAME: Toute l'association
       ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081
     volumes:
       - ./.secrets:/secrets:ro

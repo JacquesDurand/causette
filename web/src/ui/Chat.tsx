@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventType, KnownMembership, MsgType, Preset, type MatrixClient, type MatrixEvent, type Room } from 'matrix-js-sdk'
 import { checkIsAdmin } from '../accueil/admin'
+import { acceptBotInvites, fetchBotUserId } from '../accueil/commonGroup'
 import { getConfig } from '../matrix/config'
 import { AssociationInviteDialog } from './AssociationInviteDialog'
+import { arrivalTs, visibleMessages } from './timeline'
 import { CreateGroupDialog } from './CreateGroupDialog'
 import { InviteMemberDialog } from './InviteMemberDialog'
 import { useClientUpdates } from './useClientUpdates'
@@ -53,6 +55,18 @@ export function Chat({ client, onLogout }: Props) {
     [client, tick],
   )
   const room = selected ? client.getRoom(selected) : null
+
+  // Groupe commun : les invitations du robot Causette sont acceptées sans écran, les autres jamais.
+  const botUserId = useRef<Promise<string | null> | null>(null)
+  const attemptedJoins = useRef(new Set<string>())
+  useEffect(() => {
+    if (!rooms.some((r) => r.getMyMembership() === KnownMembership.Invite)) return
+    botUserId.current ??= fetchBotUserId()
+    void botUserId.current.then((bot) => {
+      if (bot) void acceptBotInvites(client, bot, attemptedJoins.current)
+      else botUserId.current = null
+    })
+  }, [client, rooms])
 
   const createGroup = async (name: string, invite?: string) => {
     const { room_id } = await client.createRoom({
@@ -133,6 +147,7 @@ function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; ti
   const bottom = useRef<HTMLDivElement>(null)
   const unconnected = useUnconnectedMembers(client, room)
   const events = room.getLiveTimeline().getEvents()
+  const { shown, hiddenBefore } = visibleMessages(events, arrivalTs(room, client.getUserId()))
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth' })
@@ -172,7 +187,10 @@ function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; ti
         />
       </header>
       <div className="timeline">
-        {events.filter(isDisplayable).map((ev) => (
+        {hiddenBefore > 0 && (
+          <p className="timeline-note">Les messages échangés avant votre arrivée dans ce groupe ne sont pas affichés.</p>
+        )}
+        {shown.map((ev) => (
           <Message key={ev.getId() ?? ev.getTxnId()} ev={ev} mine={ev.getSender() === client.getUserId()} room={room} />
         ))}
         <div ref={bottom} />
@@ -190,10 +208,6 @@ function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; ti
       </form>
     </>
   )
-}
-
-function isDisplayable(ev: MatrixEvent) {
-  return ev.getType() === EventType.RoomMessage || ev.isEncrypted()
 }
 
 function Message({ ev, mine, room }: { ev: MatrixEvent; mine: boolean; room: Room }) {

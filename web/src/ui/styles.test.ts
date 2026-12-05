@@ -56,4 +56,8 @@ describe('index.css', () => {
     expect(css).toMatch(/\.qr\s*\{[^}]*width:\s*12rem;[^}]*\}/)
     expect(css).not.toMatch(/\.(qr|invitations|invite-link)[^{]*\{[^}]*color:\s*var\(--muted\)/)
   })
+
+  it('écrit la ligne « messages d’avant votre arrivée » en couleur de texte (contraste validé), pas en --muted', () => {
+    expect(css).toMatch(/\.timeline-note\s*\{[^}]*color:\s*var\(--text\);[^}]*\}/)
+  })
 })

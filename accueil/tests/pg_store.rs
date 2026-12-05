@@ -1,7 +1,9 @@
 //! Test du stockage Postgres. Ignoré en local si TEST_DATABASE_URL n'est pas défini (obligatoire en CI), par ex. :
 //! TEST_DATABASE_URL=postgresql://causette:causette@localhost:5432/accueil_test cargo test
 
-use accueil::store::{CancelOutcome, InvitationStore, PgInvitationStore, ReserveError};
+use accueil::store::{
+    CancelOutcome, GroupRecord, InvitationStore, PgInvitationStore, ReserveError, RobotRecord,
+};
 
 #[tokio::test]
 async fn pg_store_lifecycle_and_concurrent_reservation() {
@@ -130,4 +132,54 @@ async fn pg_store_lifecycle_and_concurrent_reservation() {
         store.cancel(i64::MAX, now).await.unwrap(),
         CancelOutcome::NotFound
     );
+}
+
+#[tokio::test]
+async fn pg_store_robot_group_and_pending_group_invites() {
+    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "TEST_DATABASE_URL doit être défini en CI"
+        );
+        eprintln!("TEST_DATABASE_URL absent : test Postgres ignoré");
+        return;
+    };
+    let store = PgInvitationStore(sqlx::PgPool::connect(&url).await.unwrap());
+    store.migrate().await.unwrap();
+
+    // une seule ligne de robot et de groupe : la seconde écriture remplace la première
+    let r1 = RobotRecord {
+        mas_user_id: "01A".into(),
+        session_id: "01S1".into(),
+    };
+    store.set_robot(&r1).await.unwrap();
+    assert_eq!(store.robot().await.unwrap(), Some(r1));
+    let r2 = RobotRecord {
+        mas_user_id: "01A".into(),
+        session_id: "01S2".into(),
+    };
+    store.set_robot(&r2).await.unwrap();
+    assert_eq!(store.robot().await.unwrap(), Some(r2));
+
+    let g1 = GroupRecord {
+        room_id: "!r:localhost".into(),
+        name: "Toute l'association".into(),
+    };
+    store.set_group(&g1).await.unwrap();
+    assert_eq!(store.group().await.unwrap(), Some(g1));
+    let g2 = GroupRecord {
+        room_id: "!r:localhost".into(),
+        name: "Tout le syndicat".into(),
+    };
+    store.set_group(&g2).await.unwrap();
+    assert_eq!(store.group().await.unwrap(), Some(g2));
+
+    // invitations en attente : idempotent, supprimable
+    let name = format!("pg-test-{}", std::process::id());
+    store.add_group_invite(&name, 1).await.unwrap();
+    store.add_group_invite(&name, 2).await.unwrap();
+    let pending = store.group_invites().await.unwrap();
+    assert_eq!(pending.iter().filter(|u| **u == name).count(), 1);
+    store.remove_group_invite(&name).await.unwrap();
+    assert!(!store.group_invites().await.unwrap().contains(&name));
 }

@@ -11,6 +11,7 @@
 //!   pas dans les journaux d'accès.
 //! - Erreurs : JSON `{"error": "<code stable>"}`, sans texte d'interface.
 
+pub mod bot;
 pub mod mas;
 pub mod store;
 
@@ -32,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
+use bot::Bot;
 use mas::{MasClient, MasError};
 use store::{CancelOutcome, Invitation, InvitationStore, ReserveError};
 
@@ -48,6 +50,8 @@ pub struct AppState<S> {
     pub homeserver: String,
     /// Durée de validité des nouvelles invitations (7 jours, réglable pour les tests)
     pub invite_ttl_secs: i64,
+    /// Compte robot et groupe commun (`None` : fonction désactivée, utile aux tests)
+    pub bot: Option<Bot>,
 }
 
 /// Erreur d'API : statut HTTP + code stable en anglais.
@@ -105,7 +109,7 @@ fn mas_error(e: MasError) -> AppError {
     }
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
@@ -289,6 +293,22 @@ async fn cancel_invitation<S: InvitationStore>(
     }
 }
 
+/// Identifiant Matrix du robot, public : le client n'accepte automatiquement que les invitations
+/// de ce compte. 503 tant que le robot n'est pas en place.
+async fn bot_info<S: InvitationStore>(
+    State(state): State<Arc<AppState<S>>>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let user_id = state
+        .bot
+        .as_ref()
+        .and_then(Bot::user_id)
+        .ok_or(AppError::Api(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "bot_unavailable",
+        ))?;
+    Ok(Json(serde_json::json!({ "user_id": user_id })))
+}
+
 #[derive(Deserialize)]
 struct TokenBody {
     token: String,
@@ -421,6 +441,10 @@ async fn redeem_invitation<S: InvitationStore>(
                 .complete(inv.id, now_secs(), &body.username)
                 .await?;
             tracing::info!(invitation = inv.id, username = %body.username, "compte créé");
+            // Un échec n'est jamais une erreur d'inscription : le robot journalise et reprendra.
+            if let Some(bot) = &state.bot {
+                bot.welcome(&state, &body.username).await;
+            }
             Ok((
                 StatusCode::CREATED,
                 Json(serde_json::json!({ "username": body.username })),
@@ -453,6 +477,7 @@ pub fn router<S: InvitationStore>(
             "/v1/invitations",
             post(create_invitation::<S>).get(list_invitations::<S>),
         )
+        .route("/v1/bot", get(bot_info::<S>))
         .route("/v1/invitations/{id}", delete(cancel_invitation::<S>))
         .route("/v1/invitations/verify", post(verify_invitation::<S>))
         .route("/v1/invitations/redeem", post(redeem_invitation::<S>))
