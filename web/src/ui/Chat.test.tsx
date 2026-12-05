@@ -32,7 +32,7 @@ function fakeRoom(roomId: string, name: string) {
   } as unknown as Room
 }
 
-function fakeClient() {
+function fakeClient(accessToken: string | null = null) {
   const listeners = new Map<unknown, Set<() => void>>()
   const rooms = new Map<string, Room>([['!bureau:test', fakeRoom('!bureau:test', 'Bureau')]])
   let created = 0
@@ -49,6 +49,7 @@ function fakeClient() {
     getUser: () => undefined,
     getSafeUserId: () => '@alice:test',
     getUserId: () => '@alice:test',
+    getAccessToken: () => accessToken,
     createRoom: vi.fn<(options: { name: string; invite?: unknown }) => Promise<{ room_id: string }>>(async ({ name }) => {
       created += 1
       const roomId = `!nouveau${created}:test`
@@ -243,5 +244,116 @@ describe('Chat : invitations', () => {
     expect(alertText()).toBe('Cet identifiant n’est pas valide.')
     await clickButton('Premier')
     expect(alertText()).toBe('Personne ne correspond à cet identifiant.')
+  })
+})
+
+describe('Chat : invitations à l’association (admin)', () => {
+  interface Stored {
+    id: string
+    created_by: string
+    created_at: number
+    expires_at: number
+  }
+
+  function mockAccueil(options: { status?: number; failCreate?: boolean } = {}) {
+    const store: Stored[] = []
+    let n = 0
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+      if (options.status && options.status !== 200) return json(options.status, { error: 'forbidden' })
+      if (method === 'GET') return json(200, { invitations: store })
+      if (method === 'POST') {
+        if (options.failCreate) return json(500, { error: 'internal_error' })
+        n += 1
+        store.push({ id: `inv${n}`, created_by: '@alice:test', created_at: 1_700_000_000 + n, expires_at: 1_702_400_000 })
+        return json(201, { id: `inv${n}`, token: `jeton-secret-${n}`, created_at: 1_700_000_000 + n, expires_at: 1_702_400_000 })
+      }
+      const id = url.split('/').pop()!
+      store.splice(store.findIndex((i) => i.id === id), 1)
+      return new Response(null, { status: 204 })
+    })
+    return { spy, store }
+  }
+
+  function linkValue() {
+    return container.querySelector<HTMLInputElement>('#association-invite-link')?.value
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('n’affiche pas l’entrée à une personne qui n’est pas admin (403)', async () => {
+    mockAccueil({ status: 403 })
+    await renderChat(fakeClient('tok'))
+    expect(container.textContent).not.toContain('Inviter dans l’association')
+  })
+
+  it('n’affiche pas l’entrée si le service est injoignable', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('network'))
+    await renderChat(fakeClient('tok'))
+    expect(container.textContent).not.toContain('Inviter dans l’association')
+  })
+
+  it('affiche l’entrée à un admin et vérifie avec le jeton Matrix', async () => {
+    const { spy } = mockAccueil()
+    await renderChat(fakeClient('tok'))
+    expect(button('Inviter dans l’association')).toBeTruthy()
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect((spy.mock.calls[0][1]!.headers as Record<string, string>).Authorization).toBe('Bearer tok')
+  })
+
+  it('crée un lien, l’affiche avec QR code et date, puis l’annule après confirmation', async () => {
+    const { store } = mockAccueil()
+    await renderChat(fakeClient('tok'))
+    await clickButton('Inviter dans l’association')
+    await clickButton('Créer un lien d’invitation')
+
+    expect(linkValue()).toBe(`${window.location.origin}/rejoindre/causette?t=jeton-secret-1`)
+    expect(container.textContent).toContain('Copiez le lien maintenant : il ne pourra plus être affiché.')
+    expect(container.textContent).toContain('Valable jusqu’au 12 décembre.')
+    expect(container.querySelector('svg.qr[role="img"]')?.getAttribute('aria-label')).toContain('QR code')
+    expect(container.querySelectorAll('.invitations li')).toHaveLength(1)
+
+    await clickButton('Annuler')
+    expect(store).toHaveLength(1) // pas encore : confirmation demandée
+    await clickButton('Non, garder')
+    expect(store).toHaveLength(1)
+    await clickButton('Annuler')
+    await clickButton('Oui, annuler')
+    expect(store).toHaveLength(0)
+    expect(linkValue()).toBeUndefined()
+    expect(container.textContent).toContain('Aucune invitation en cours.')
+  })
+
+  it('copie le lien dans le presse-papiers', async () => {
+    mockAccueil()
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await renderChat(fakeClient('tok'))
+    await clickButton('Inviter dans l’association')
+    await clickButton('Créer un lien d’invitation')
+    await clickButton('Copier le lien')
+    expect(writeText).toHaveBeenCalledWith(linkValue())
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Lien copié.')
+  })
+
+  it('propose une copie manuelle si le presse-papiers est indisponible', async () => {
+    mockAccueil()
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    await renderChat(fakeClient('tok'))
+    await clickButton('Inviter dans l’association')
+    await clickButton('Créer un lien d’invitation')
+    await clickButton('Copier le lien')
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Ctrl+C')
+  })
+
+  it('affiche un message simple si la création échoue', async () => {
+    mockAccueil({ failCreate: true })
+    await renderChat(fakeClient('tok'))
+    await clickButton('Inviter dans l’association')
+    await clickButton('Créer un lien d’invitation')
+    expect(alertText()).toContain('problème')
+    expect(linkValue()).toBeUndefined()
   })
 })

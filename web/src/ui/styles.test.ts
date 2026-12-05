@@ -51,4 +51,9 @@ describe('index.css', () => {
     expect(css).toMatch(/\.join-hint\s*\{[^}]*color:\s*var\(--muted\);[^}]*\}/)
     expect(css).not.toMatch(/\.join-[a-z-]+\s*\{[^}]*#[0-9a-f]{3,6}/i)
   })
+
+  it("affiche le QR code sur un fond blanc fixe (sombre sur clair, même en mode sombre) sans texte en --muted", () => {
+    expect(css).toMatch(/\.qr\s*\{[^}]*width:\s*12rem;[^}]*\}/)
+    expect(css).not.toMatch(/\.(qr|invitations|invite-link)[^{]*\{[^}]*color:\s*var\(--muted\)/)
+  })
 })
