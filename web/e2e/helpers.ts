@@ -88,3 +88,6 @@ export async function createInvitationLink(page: Page): Promise<string> {
 export async function openGroup(page: Page, name: string): Promise<void> {
   await page.locator('aside').getByText(name, { exact: true }).click()
 }
+
+/** Adresse du service accueil de la stack de dev (surchargeable par E2E_ACCUEIL_URL). */
+export const ACCUEIL_URL = process.env.E2E_ACCUEIL_URL ?? 'http://localhost:8091'

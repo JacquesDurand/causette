@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventType, KnownMembership, MsgType, Preset, type MatrixClient, type MatrixEvent, type Room } from 'matrix-js-sdk'
+import { checkIsAdmin } from '../accueil/admin'
 import { getConfig } from '../matrix/config'
+import { AssociationInviteDialog } from './AssociationInviteDialog'
 import { CreateGroupDialog } from './CreateGroupDialog'
 import { InviteMemberDialog } from './InviteMemberDialog'
 import { useClientUpdates } from './useClientUpdates'
@@ -23,7 +25,23 @@ export function Chat({ client, onLogout }: Props) {
   // Un message d'erreur d'invitation par groupe : des invitations qui échouent dans n'importe quel ordre
   // ne s'écrasent pas, et chacun reste rattaché à son groupe.
   const [inviteNotices, setInviteNotices] = useState<Record<string, string>>({})
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [invitingToAssociation, setInvitingToAssociation] = useState(false)
   const organization = getConfig().organization
+
+  // Pas de route « suis-je admin ? » : le service accueil répond 200 aux admins, 403 aux autres.
+  useEffect(() => {
+    let active = true
+    const token = client.getAccessToken()
+    if (token) {
+      void checkIsAdmin(token).then((admin) => {
+        if (active) setIsAdmin(admin)
+      })
+    }
+    return () => {
+      active = false
+    }
+  }, [client])
 
   const rooms = useMemo(
     () =>
@@ -76,6 +94,18 @@ export function Chat({ client, onLogout }: Props) {
         <button className="primary" onClick={() => setCreatingGroup(true)}>
           + Nouveau groupe
         </button>
+        {isAdmin && (
+          <>
+            <button className="secondary" onClick={() => setInvitingToAssociation(true)}>
+              Inviter dans l’association
+            </button>
+            <AssociationInviteDialog
+              open={invitingToAssociation}
+              onClose={() => setInvitingToAssociation(false)}
+              getToken={() => client.getAccessToken()}
+            />
+          </>
+        )}
         <CreateGroupDialog open={creatingGroup} onClose={() => setCreatingGroup(false)} onCreate={createGroup} />
         <ul className="rooms">
           {rooms.map((r) => (

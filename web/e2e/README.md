@@ -12,6 +12,11 @@ avec le jeton de la session), puis nouvel appareil : écran « Vos anciens messa
 d'approbation de MAS ouverte dans un nouvel onglet (« Terminer la réinitialisation »), appli prête, message envoyé ;
 un troisième appareil se connecte ensuite sans aucun écran.
 Scénario `rejoindre.spec.ts` (issue #76) : un compte rendu admin (`mas-cli manage promote-admin`) crée une invitation auprès du service accueil avec le jeton de sa session ; une autre personne ouvre le lien (jeton absent de l'adresse), essuie un mot de passe trop faible, crée son compte, retrouve son identifiant prérempli sur la page de MAS (`login_hint`) et arrive dans l'appli sans écran technique, avec son prénom comme nom affiché ; le même lien rouvert affiche « Ce lien n'est plus valable ». Le service accueil doit tourner (port 8091).
+Scénario `admin-invitations.spec.ts` (issue #77) : un compte non admin ne voit pas « Inviter dans l’association » ;
+un compte promu admin (`mas-cli manage promote-admin`, helper `promoteAdmin`) crée un lien, le copie, puis l’annule, et
+`POST /v1/invitations/verify` du service accueil (`E2E_ACCUEIL_URL`, `http://localhost:8091` par défaut) refuse
+ensuite le lien (`410 invitation_cancelled`). Le service accueil et le `config.json` de la stack doivent être à jour
+(`accueilUrl`, et `http://localhost:8091` dans `CAUSETTE_CONNECT_SRC` de `infra/compose.yaml`).
 
 ```bash
 cd infra && docker compose up -d --build   # stack complète, client web servi par nginx sur :8081
