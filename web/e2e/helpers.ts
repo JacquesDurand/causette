@@ -54,6 +54,36 @@ export async function expectNoCryptoJargon(page: Page): Promise<void> {
   )
 }
 
+/** Rend un compte administrateur dans MAS (le service accueil lit ce statut à chaque appel d'admin). */
+export function promoteAdmin(user: TestUser): void {
+  execFileSync(
+    'docker',
+    [
+      'compose', 'exec', '-T', 'mas', 'mas-cli', 'manage', 'promote-admin',
+      '-c', '/config/config.yaml', '-c', '/secrets/mas-secrets.yaml', user.login,
+    ],
+    { cwd: INFRA_DIR, stdio: 'pipe' },
+  )
+}
+
+/**
+ * Crée une invitation avec le jeton de la session de la page (celle d'un·e admin connecté·e).
+ * Renvoie l'adresse du lien à ouvrir ; le jeton Matrix n'est ni journalisé ni renvoyé.
+ */
+export async function createInvitationLink(page: Page): Promise<string> {
+  const token = await page.evaluate(async () => {
+    const config = (await (await fetch('/config.json')).json()) as { accueilUrl: string }
+    const { accessToken } = JSON.parse(localStorage.getItem('causette.session')!) as { accessToken: string }
+    const res = await fetch(`${config.accueilUrl}/v1/invitations`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+    if (!res.ok) throw new Error(`création de l’invitation refusée (${res.status})`)
+    return ((await res.json()) as { token: string }).token
+  })
+  return `/rejoindre/e2e?t=${encodeURIComponent(token)}`
+}
+
 /** Ouvre un groupe de la barre latérale. */
 export async function openGroup(page: Page, name: string): Promise<void> {
   await page.locator('aside').getByText(name, { exact: true }).click()

@@ -45,4 +45,10 @@ describe('index.css', () => {
     expect(css).not.toMatch(/\.button-link\s*\{[^}]*(color|background):/)
     expect(css).not.toMatch(/\.reset-title\s*\{[^}]*(color|background):/)
   })
+
+  it('style le formulaire « Rejoindre » avec les couleurs de thème (texte, fond et bordure déjà validés en clair et en sombre)', () => {
+    expect(css).toMatch(/\.join-field input\s*\{[^}]*background:\s*var\(--bg\);[^}]*color:\s*var\(--text\);?[^}]*\}/)
+    expect(css).toMatch(/\.join-hint\s*\{[^}]*color:\s*var\(--muted\);[^}]*\}/)
+    expect(css).not.toMatch(/\.join-[a-z-]+\s*\{[^}]*#[0-9a-f]{3,6}/i)
+  })
 })

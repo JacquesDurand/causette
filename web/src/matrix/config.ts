@@ -11,6 +11,7 @@ export interface ThemeConfig {
 export interface AppConfig {
   homeserverUrl: string
   escrowUrl: string
+  accueilUrl: string
   organization?: OrganizationConfig
   theme?: ThemeConfig
 }
@@ -22,6 +23,7 @@ export const APP_NAME = 'Causette'
 const FALLBACK_CONFIG: AppConfig = {
   homeserverUrl: import.meta.env.VITE_HOMESERVER_URL ?? 'http://localhost:8008',
   escrowUrl: import.meta.env.VITE_ESCROW_URL ?? 'http://localhost:8090',
+  accueilUrl: import.meta.env.VITE_ACCUEIL_URL ?? 'http://localhost:8091',
 }
 
 let current: AppConfig = FALLBACK_CONFIG
@@ -49,6 +51,7 @@ export function parseConfig(raw: unknown): AppConfig {
   const config: AppConfig = {
     homeserverUrl: requireString(raw.homeserverUrl, 'homeserverUrl'),
     escrowUrl: requireString(raw.escrowUrl, 'escrowUrl'),
+    accueilUrl: requireString(raw.accueilUrl, 'accueilUrl'),
   }
 
   if (raw.organization !== undefined) {

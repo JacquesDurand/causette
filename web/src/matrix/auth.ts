@@ -36,19 +36,24 @@ async function getOrRegisterClientId(metadata: ValidatedAuthMetadata): Promise<s
 }
 
 /** Redirige vers la page de connexion (ou d'inscription si `create`). */
-export async function startLogin(mode: 'login' | 'register' = 'login'): Promise<void> {
+export async function startLogin(mode: 'login' | 'register' = 'login', loginHint?: string): Promise<void> {
   const metadata = await getAuthMetadata()
   const clientId = await getOrRegisterClientId(metadata)
   const oauth = new OAuth2(metadata, { clientId })
   const state = crypto.randomUUID()
   const pending: PendingLogin = { state, ...oauth.context }
   sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending))
-  window.location.href = await oauth.generateAuthorizationCodeGrantUrl(
-    state,
-    REDIRECT_URI,
-    'fragment',
-    mode === 'register' ? 'create' : undefined,
+  const url = new URL(
+    await oauth.generateAuthorizationCodeGrantUrl(
+      state,
+      REDIRECT_URI,
+      'fragment',
+      mode === 'register' ? 'create' : undefined,
+    ),
   )
+  // Le SDK ne gère pas login_hint (OIDC Core) : MAS préremplit l'identifiant avec `mxid:@nom:serveur`.
+  if (loginHint) url.searchParams.set('login_hint', loginHint)
+  window.location.href = url.toString()
 }
 
 /** Indique si l'URL courante est un retour de la page de connexion. */

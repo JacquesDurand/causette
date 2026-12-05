@@ -8,6 +8,8 @@ import { startHistoryCatchup } from './matrix/historyCatchup'
 import type { RecoveryKeyManager } from './matrix/recovery'
 import { loadSession, scheduleWipeAndReload, wipeIfPending, type WipeReason } from './matrix/session'
 import { Chat } from './ui/Chat'
+import { JoinScreen } from './ui/JoinScreen'
+import { applyPendingDisplayName, isJoinPath } from './ui/joinLink'
 import { OtherTabScreen } from './ui/OtherTabScreen'
 import { ResetEncryptionScreen } from './ui/ResetEncryptionScreen'
 import { UnsupportedBrowserScreen } from './ui/UnsupportedBrowserScreen'
@@ -32,7 +34,12 @@ interface ClientRun {
   stopHistoryCatchup: (() => void) | null
 }
 
+// Pas de routeur : seule la page « Rejoindre » a sa propre adresse, tout le reste vit sur « / ».
 export default function App() {
+  return isJoinPath() ? <JoinScreen /> : <Messaging />
+}
+
+function Messaging() {
   const [state, setState] = useState<AppState>({ kind: 'loading', message: 'Chargement…' })
   const runRef = useRef<ClientRun | null>(null)
   const closingRef = useRef(false)
@@ -131,6 +138,7 @@ export default function App() {
         run.recovery = recovery
         if (!current()) return
         if (import.meta.env.DEV) Object.assign(window, { mx: client }) // debug console
+        void applyPendingDisplayName(client) // prénom saisi sur la page « Rejoindre », au mieux
         const encryption = await ensureEncryption(client, recovery)
         if (!current()) return
         // Le SDK exige un appareil signé pour construire et envoyer le paquet d'historique.

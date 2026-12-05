@@ -11,6 +11,7 @@ Scénario `reinitialisation.spec.ts` (issue #10) : séquestre vidé après une p
 avec le jeton de la session), puis nouvel appareil : écran « Vos anciens messages… », étape de confirmation, page
 d'approbation de MAS ouverte dans un nouvel onglet (« Terminer la réinitialisation »), appli prête, message envoyé ;
 un troisième appareil se connecte ensuite sans aucun écran.
+Scénario `rejoindre.spec.ts` (issue #76) : un compte rendu admin (`mas-cli manage promote-admin`) crée une invitation auprès du service accueil avec le jeton de sa session ; une autre personne ouvre le lien (jeton absent de l'adresse), essuie un mot de passe trop faible, crée son compte, retrouve son identifiant prérempli sur la page de MAS (`login_hint`) et arrive dans l'appli sans écran technique, avec son prénom comme nom affiché ; le même lien rouvert affiche « Ce lien n'est plus valable ». Le service accueil doit tourner (port 8091).
 
 ```bash
 cd infra && docker compose up -d --build   # stack complète, client web servi par nginx sur :8081

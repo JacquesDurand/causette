@@ -43,6 +43,7 @@ vi.mock('./ui/Chat', () => ({
     return null
   },
 }))
+vi.mock('./ui/JoinScreen', () => ({ JoinScreen: () => <p>page rejoindre</p> }))
 vi.mock('./ui/useTabLock', () => ({
   useTabLock: (onBeforeRelease: () => void | Promise<void>) => {
     tabLock.onBeforeRelease = onBeforeRelease
@@ -363,5 +364,16 @@ describe('réinitialisation du chiffrement (needs-recovery)', () => {
     await vi.waitFor(() => expect(scheduleWipeAndReload).toHaveBeenCalledWith('expired'))
     expect(waitForKeyBackup).toHaveBeenCalledWith(client)
     expect(startHistoryCatchup).not.toHaveBeenCalled()
+  })
+
+  it('affiche la page « Rejoindre » sur /rejoindre, sans démarrer le client Matrix', async () => {
+    history.replaceState(null, '', '/rejoindre/syndicat')
+    try {
+      await act(async () => root.render(<App />))
+      expect(container.textContent).toContain('page rejoindre')
+      expect(startMatrixClient).not.toHaveBeenCalled()
+    } finally {
+      history.replaceState(null, '', '/')
+    }
   })
 })
