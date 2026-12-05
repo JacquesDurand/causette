@@ -207,12 +207,10 @@ function Messaging() {
           <h1>{organization?.name ?? APP_NAME}</h1>
           <p className="subtitle">Discutez simplement et en toute confidentialité avec les membres de votre groupe.</p>
           {state.error && <p className="error">{state.error}</p>}
-          <button className="primary big" onClick={() => startLogin('login')}>
+          <button className="primary big" onClick={() => startLogin()}>
             Se connecter
           </button>
-          <button className="secondary big" onClick={() => startLogin('register')}>
-            Créer un compte
-          </button>
+          <p className="welcome-invite">Pas encore de compte ? Demandez un lien d’invitation à votre association.</p>
         </main>
       )
     case 'ready':

@@ -6,7 +6,7 @@ import App from './App'
 import { ensureEncryption, resetEncryptionIdentity, waitForKeyBackup } from './matrix/encryption'
 import { startMatrixClient, stopMatrixClient } from './matrix/client'
 import { startHistoryCatchup } from './matrix/historyCatchup'
-import { scheduleWipeAndReload } from './matrix/session'
+import { loadSession, scheduleWipeAndReload } from './matrix/session'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -27,13 +27,13 @@ vi.mock('./matrix/config', () => ({ APP_NAME: 'Causette', getConfig: () => ({ or
 vi.mock('./matrix/encryption', () => ({ ensureEncryption: vi.fn(), resetEncryptionIdentity: vi.fn(), waitForKeyBackup: vi.fn() }))
 vi.mock('./matrix/historyCatchup', () => ({ startHistoryCatchup: vi.fn() }))
 vi.mock('./matrix/session', () => ({
-  loadSession: () => ({
+  loadSession: vi.fn(() => ({
     userId: '@alice:test',
     deviceId: 'DEVICE',
     accessToken: 'access',
     refreshToken: 'refresh',
     clientId: 'client',
-  }),
+  })),
   scheduleWipeAndReload: vi.fn(),
   wipeIfPending: async () => null,
 }))
@@ -364,6 +364,18 @@ describe('réinitialisation du chiffrement (needs-recovery)', () => {
     await vi.waitFor(() => expect(scheduleWipeAndReload).toHaveBeenCalledWith('expired'))
     expect(waitForKeyBackup).toHaveBeenCalledWith(client)
     expect(startHistoryCatchup).not.toHaveBeenCalled()
+  })
+
+  it('écran d’accueil sans session : « Se connecter » et la phrase d’invitation, sans « Créer un compte »', async () => {
+    vi.mocked(loadSession).mockReturnValueOnce(null)
+    await renderApp()
+    const buttons = Array.from(container.querySelectorAll('button')).map((b) => b.textContent)
+    expect(buttons).toEqual(['Se connecter'])
+    expect(container.textContent).not.toContain('Créer un compte')
+    expect(container.querySelector('p.welcome-invite')?.textContent).toBe(
+      'Pas encore de compte ? Demandez un lien d’invitation à votre association.',
+    )
+    expect(startMatrixClient).not.toHaveBeenCalled()
   })
 
   it('affiche la page « Rejoindre » sur /rejoindre, sans démarrer le client Matrix', async () => {

@@ -28,6 +28,11 @@ describe('index.css', () => {
     expect(css).toMatch(/\.error\s*\{\s*color:\s*var\(--error\);?\s*\}/)
   })
 
+  it("affiche la phrase d'invitation de l'accueil en --text (lisible en clair comme en sombre)", () => {
+    expect(css).toMatch(/\.welcome-invite\s*\{[^}]*color:\s*var\(--text\);?[^}]*\}/)
+    expect(css).not.toMatch(/\.welcome-invite\s*\{[^}]*color:\s*var\(--muted\)/)
+  })
+
   it("affiche le bandeau des membres non connectés en --text sur --panel, lisible en clair comme en sombre", () => {
     expect(css).toMatch(/\.pending-notice\s*\{[^}]*color:\s*var\(--text\);?[^}]*\}/)
     expect(css).toMatch(/\.pending-notice\s*\{[^}]*background:\s*var\(--panel\);?[^}]*\}/)

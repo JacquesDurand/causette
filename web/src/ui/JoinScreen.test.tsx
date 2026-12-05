@@ -134,7 +134,7 @@ describe('JoinScreen', () => {
     await submit()
     // identifiant normalisé en minuscules
     expect(api.redeem).toHaveBeenCalledWith('secret-token', 'alice', 'un-bon-mot-de-passe')
-    expect(api.startLogin).toHaveBeenCalledWith('login', 'mxid:@alice:localhost')
+    expect(api.startLogin).toHaveBeenCalledWith('mxid:@alice:localhost')
     expect(sessionStorage.getItem('causette.joinToken')).toBeNull()
     expect(JSON.parse(sessionStorage.getItem('causette.pendingDisplayName')!)).toEqual({ username: 'alice', displayName: 'Alice' })
   })

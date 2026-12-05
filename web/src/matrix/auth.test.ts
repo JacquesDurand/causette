@@ -83,15 +83,9 @@ describe('startLogin', () => {
     expect(href).not.toContain('prompt=')
   })
 
-  it('demande la page d’inscription en mode register', async () => {
-    mockLocationHref()
-    await startLogin('register')
-    expect(href).toContain('prompt=create')
-  })
-
   it('ajoute login_hint à l’adresse de MAS quand on le demande, sans toucher au reste', async () => {
     mockLocationHref()
-    await startLogin('login', 'mxid:@alice:localhost')
+    await startLogin('mxid:@alice:localhost')
     const url = new URL(href)
     expect(url.searchParams.get('login_hint')).toBe('mxid:@alice:localhost')
     expect(url.searchParams.get('state')).toBeTruthy()
