@@ -67,6 +67,20 @@ pub fn unusable_reason(inv: &Invitation, now: i64) -> Option<ReserveError> {
     }
 }
 
+/// Compte robot : identifiant MAS et session personnelle (jamais le jeton).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RobotRecord {
+    pub mas_user_id: String,
+    pub session_id: String,
+}
+
+/// Groupe commun : salon Matrix et nom actuel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupRecord {
+    pub room_id: String,
+    pub name: String,
+}
+
 pub trait InvitationStore: Send + Sync + 'static {
     fn create(
         &self,
@@ -111,6 +125,23 @@ pub trait InvitationStore: Send + Sync + 'static {
         &self,
         id: i64,
         pending: Option<(&str, &str)>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
+
+    fn robot(&self) -> impl Future<Output = anyhow::Result<Option<RobotRecord>>> + Send;
+    fn set_robot(&self, robot: &RobotRecord) -> impl Future<Output = anyhow::Result<()>> + Send;
+    fn group(&self) -> impl Future<Output = anyhow::Result<Option<GroupRecord>>> + Send;
+    fn set_group(&self, group: &GroupRecord) -> impl Future<Output = anyhow::Result<()>> + Send;
+    /// Note qu'il faut inviter cette personne (identifiant, partie locale) dans le groupe commun
+    /// (idempotent).
+    fn add_group_invite(
+        &self,
+        username: &str,
+        now: i64,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
+    fn group_invites(&self) -> impl Future<Output = anyhow::Result<Vec<String>>> + Send;
+    fn remove_group_invite(
+        &self,
+        username: &str,
     ) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
@@ -263,14 +294,93 @@ impl InvitationStore for PgInvitationStore {
         .await?;
         Ok(())
     }
+
+    async fn robot(&self) -> anyhow::Result<Option<RobotRecord>> {
+        let row: Option<(String, String)> =
+            sqlx::query_as("SELECT mas_user_id, session_id FROM robot")
+                .fetch_optional(&self.0)
+                .await?;
+        Ok(row.map(|(mas_user_id, session_id)| RobotRecord {
+            mas_user_id,
+            session_id,
+        }))
+    }
+
+    async fn set_robot(&self, robot: &RobotRecord) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO robot (mas_user_id, session_id) VALUES ($1, $2)
+             ON CONFLICT (singleton) DO UPDATE
+             SET mas_user_id = EXCLUDED.mas_user_id, session_id = EXCLUDED.session_id",
+        )
+        .bind(&robot.mas_user_id)
+        .bind(&robot.session_id)
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn group(&self) -> anyhow::Result<Option<GroupRecord>> {
+        let row: Option<(String, String)> =
+            sqlx::query_as("SELECT room_id, name FROM groupe_commun")
+                .fetch_optional(&self.0)
+                .await?;
+        Ok(row.map(|(room_id, name)| GroupRecord { room_id, name }))
+    }
+
+    async fn set_group(&self, group: &GroupRecord) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO groupe_commun (room_id, name) VALUES ($1, $2)
+             ON CONFLICT (singleton) DO UPDATE
+             SET room_id = EXCLUDED.room_id, name = EXCLUDED.name",
+        )
+        .bind(&group.room_id)
+        .bind(&group.name)
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn add_group_invite(&self, username: &str, now: i64) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO invitations_groupe_en_attente (username, created_at) VALUES ($1, $2)
+             ON CONFLICT (username) DO NOTHING",
+        )
+        .bind(username)
+        .bind(now)
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn group_invites(&self) -> anyhow::Result<Vec<String>> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT username FROM invitations_groupe_en_attente ORDER BY created_at, username",
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows.into_iter().map(|r| r.0).collect())
+    }
+
+    async fn remove_group_invite(&self, username: &str) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM invitations_groupe_en_attente WHERE username = $1")
+            .bind(username)
+            .execute(&self.0)
+            .await?;
+        Ok(())
+    }
 }
 
 #[derive(Default)]
-pub struct MemoryInvitationStore(pub Mutex<Vec<Invitation>>);
+pub struct MemoryInvitationStore {
+    pub invitations: Mutex<Vec<Invitation>>,
+    pub robot: Mutex<Option<RobotRecord>>,
+    pub group: Mutex<Option<GroupRecord>>,
+    pub group_invites: Mutex<Vec<String>>,
+}
 
 impl MemoryInvitationStore {
     fn with<R>(&self, f: impl FnOnce(&mut Vec<Invitation>) -> R) -> R {
-        f(&mut self.0.lock().unwrap())
+        f(&mut self.invitations.lock().unwrap())
     }
 }
 
@@ -390,6 +500,41 @@ impl InvitationStore for MemoryInvitationStore {
                 i.pending_username = pending.map(|p| p.1.to_owned());
             }
         });
+        Ok(())
+    }
+
+    async fn robot(&self) -> anyhow::Result<Option<RobotRecord>> {
+        Ok(self.robot.lock().unwrap().clone())
+    }
+
+    async fn set_robot(&self, robot: &RobotRecord) -> anyhow::Result<()> {
+        *self.robot.lock().unwrap() = Some(robot.clone());
+        Ok(())
+    }
+
+    async fn group(&self) -> anyhow::Result<Option<GroupRecord>> {
+        Ok(self.group.lock().unwrap().clone())
+    }
+
+    async fn set_group(&self, group: &GroupRecord) -> anyhow::Result<()> {
+        *self.group.lock().unwrap() = Some(group.clone());
+        Ok(())
+    }
+
+    async fn add_group_invite(&self, username: &str, _now: i64) -> anyhow::Result<()> {
+        let mut all = self.group_invites.lock().unwrap();
+        if !all.iter().any(|u| u == username) {
+            all.push(username.to_owned());
+        }
+        Ok(())
+    }
+
+    async fn group_invites(&self) -> anyhow::Result<Vec<String>> {
+        Ok(self.group_invites.lock().unwrap().clone())
+    }
+
+    async fn remove_group_invite(&self, username: &str) -> anyhow::Result<()> {
+        self.group_invites.lock().unwrap().retain(|u| u != username);
         Ok(())
     }
 }

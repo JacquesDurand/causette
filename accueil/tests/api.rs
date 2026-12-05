@@ -5,13 +5,14 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
 
 use accueil::{
     AppState, INVITE_TTL_SECS,
+    bot::{Bot, BotConfig},
     mas::MasClient,
     router,
     store::{InvitationStore, MemoryInvitationStore},
@@ -29,9 +30,51 @@ use tower::ServiceExt;
 const CLIENT_ID: &str = "01TESTCLIENT";
 const CLIENT_SECRET: &str = "s3cret";
 
+/// Salon créé par le robot sur le faux homeserver.
+#[derive(Clone, Debug, Default)]
+struct FakeRoom {
+    id: String,
+    name: String,
+    encrypted: bool,
+    history: String,
+    preset: String,
+}
+
 /// Faux homeserver : `token-<nom>` → `@<nom>:localhost`, `token-down` → 500, le reste → 401.
-async fn spawn_fake_homeserver() -> String {
-    async fn whoami(headers: HeaderMap) -> Result<Json<serde_json::Value>, StatusCode> {
+/// Le jeton du robot (émis par le faux MAS) → `@causette:localhost`, avec la création de salon,
+/// le renommage, le nom affiché et les invitations.
+#[derive(Default)]
+struct FakeHs {
+    mas: Arc<FakeMas>,
+    rooms: Mutex<Vec<FakeRoom>>,
+    invites: Mutex<Vec<(String, String)>>,
+    displayname: Mutex<Option<String>>,
+    /// Les invitations échouent (500) tant que c'est vrai
+    fail_invites: AtomicBool,
+    /// Personnes déjà dans le salon (l'invitation répond 403 « already in the room »)
+    members: Mutex<Vec<String>>,
+}
+
+impl FakeHs {
+    fn is_bot(&self, headers: &HeaderMap) -> bool {
+        let token = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "));
+        token.is_some() && token == self.mas.bot_token.lock().unwrap().as_deref()
+    }
+}
+
+async fn spawn_fake_homeserver(mas: Arc<FakeMas>) -> (String, Arc<FakeHs>) {
+    async fn whoami(
+        State(hs): State<Arc<FakeHs>>,
+        headers: HeaderMap,
+    ) -> Result<Json<serde_json::Value>, StatusCode> {
+        if hs.is_bot(&headers) {
+            return Ok(Json(
+                serde_json::json!({ "user_id": "@causette:localhost", "device_id": "CAUSETTEBOT" }),
+            ));
+        }
         let token = headers
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
@@ -45,8 +88,110 @@ async fn spawn_fake_homeserver() -> String {
             )),
         }
     }
-    let app = Router::new().route("/_matrix/client/v3/account/whoami", get(whoami));
-    serve(app).await
+
+    fn bot_only(hs: &FakeHs, headers: &HeaderMap) -> Result<(), StatusCode> {
+        if hs.is_bot(headers) {
+            Ok(())
+        } else {
+            Err(StatusCode::UNAUTHORIZED)
+        }
+    }
+
+    async fn set_displayname(
+        State(hs): State<Arc<FakeHs>>,
+        headers: HeaderMap,
+        Json(body): Json<serde_json::Value>,
+    ) -> Result<Json<serde_json::Value>, StatusCode> {
+        bot_only(&hs, &headers)?;
+        *hs.displayname.lock().unwrap() = body["displayname"].as_str().map(Into::into);
+        Ok(Json(serde_json::json!({})))
+    }
+
+    async fn create_room(
+        State(hs): State<Arc<FakeHs>>,
+        headers: HeaderMap,
+        Json(body): Json<serde_json::Value>,
+    ) -> Result<Json<serde_json::Value>, StatusCode> {
+        bot_only(&hs, &headers)?;
+        let state = body["initial_state"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let find = |t: &str| state.iter().find(|e| e["type"] == t).cloned();
+        let mut rooms = hs.rooms.lock().unwrap();
+        let room = FakeRoom {
+            id: format!("!room{}:localhost", rooms.len() + 1),
+            name: body["name"].as_str().unwrap().into(),
+            encrypted: find("m.room.encryption")
+                .is_some_and(|e| e["content"]["algorithm"] == "m.megolm.v1.aes-sha2"),
+            history: find("m.room.history_visibility")
+                .and_then(|e| e["content"]["history_visibility"].as_str().map(Into::into))
+                .unwrap_or_default(),
+            preset: body["preset"].as_str().unwrap_or_default().into(),
+        };
+        let id = room.id.clone();
+        rooms.push(room);
+        Ok(Json(serde_json::json!({ "room_id": id })))
+    }
+
+    async fn rename_room(
+        State(hs): State<Arc<FakeHs>>,
+        headers: HeaderMap,
+        Path(room): Path<String>,
+        Json(body): Json<serde_json::Value>,
+    ) -> Result<Json<serde_json::Value>, StatusCode> {
+        bot_only(&hs, &headers)?;
+        let mut rooms = hs.rooms.lock().unwrap();
+        let r = rooms
+            .iter_mut()
+            .find(|r| r.id == room)
+            .ok_or(StatusCode::NOT_FOUND)?;
+        r.name = body["name"].as_str().unwrap().into();
+        Ok(Json(serde_json::json!({ "event_id": "$e" })))
+    }
+
+    async fn invite(
+        State(hs): State<Arc<FakeHs>>,
+        headers: HeaderMap,
+        Path(room): Path<String>,
+        Json(body): Json<serde_json::Value>,
+    ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+        let err = |s| (s, Json(serde_json::json!({ "errcode": "M_UNKNOWN" })));
+        bot_only(&hs, &headers).map_err(err)?;
+        let user = body["user_id"].as_str().unwrap().to_owned();
+        if hs.fail_invites.load(Ordering::SeqCst) {
+            return Err(err(StatusCode::INTERNAL_SERVER_ERROR));
+        }
+        if hs.members.lock().unwrap().contains(&user) {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({
+                    "errcode": "M_FORBIDDEN", "error": format!("{user} is already in the room.")
+                })),
+            ));
+        }
+        hs.invites.lock().unwrap().push((room, user));
+        Ok(Json(serde_json::json!({})))
+    }
+
+    let hs = Arc::new(FakeHs {
+        mas,
+        ..Default::default()
+    });
+    let app = Router::new()
+        .route("/_matrix/client/v3/account/whoami", get(whoami))
+        .route(
+            "/_matrix/client/v3/profile/{user}/displayname",
+            axum::routing::put(set_displayname),
+        )
+        .route("/_matrix/client/v3/createRoom", post(create_room))
+        .route(
+            "/_matrix/client/v3/rooms/{room}/state/m.room.name",
+            axum::routing::put(rename_room),
+        )
+        .route("/_matrix/client/v3/rooms/{room}/invite", post(invite))
+        .with_state(hs.clone());
+    (serve(app).await, hs)
 }
 
 async fn serve(app: Router) -> String {
@@ -76,6 +221,15 @@ struct FakeMas {
     valid_token: Mutex<String>,
     create_delay_ms: AtomicUsize,
     users: Mutex<HashMap<String, FakeUser>>,
+    /// Jeton Matrix actuel du robot (une régénération invalide le précédent)
+    bot_token: Mutex<Option<String>>,
+    /// Sessions personnelles : id -> (utilisateur MAS, révoquée ?)
+    sessions: Mutex<HashMap<String, (String, bool)>>,
+    session_calls: AtomicUsize,
+    regenerate_calls: AtomicUsize,
+    /// Dernières portées et durée demandées
+    last_scope: Mutex<String>,
+    last_expires_in: Mutex<u64>,
 }
 
 impl FakeMas {
@@ -95,6 +249,11 @@ impl FakeMas {
 fn user_json(name: &str, u: &FakeUser) -> serde_json::Value {
     serde_json::json!({ "data": { "type": "user", "id": u.id,
         "attributes": { "username": name, "admin": u.admin } } })
+}
+
+fn session_json(id: &str, token: Option<&str>) -> serde_json::Value {
+    serde_json::json!({ "data": { "type": "personal-session", "id": id,
+        "attributes": { "access_token": token } } })
 }
 
 async fn spawn_fake_mas() -> (String, Arc<FakeMas>) {
@@ -228,8 +387,58 @@ async fn spawn_fake_mas() -> (String, Arc<FakeMas>) {
         Ok(StatusCode::OK)
     }
 
+    async fn create_session(
+        State(mas): State<Arc<FakeMas>>,
+        headers: HeaderMap,
+        Json(body): Json<serde_json::Value>,
+    ) -> Result<(StatusCode, Json<serde_json::Value>), StatusCode> {
+        if !mas.authorized(&headers) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        let n = mas.session_calls.fetch_add(1, Ordering::SeqCst) + 1;
+        let id = format!("01SESSION{n}");
+        mas.sessions.lock().unwrap().insert(
+            id.clone(),
+            (body["actor_user_id"].as_str().unwrap().into(), false),
+        );
+        *mas.last_scope.lock().unwrap() = body["scope"].as_str().unwrap().into();
+        *mas.last_expires_in.lock().unwrap() = body["expires_in"].as_u64().unwrap();
+        let token = format!("bot-s{n}-0");
+        *mas.bot_token.lock().unwrap() = Some(token.clone());
+        Ok((StatusCode::CREATED, Json(session_json(&id, Some(&token)))))
+    }
+
+    async fn regenerate(
+        State(mas): State<Arc<FakeMas>>,
+        headers: HeaderMap,
+        Path(id): Path<String>,
+    ) -> Result<(StatusCode, Json<serde_json::Value>), StatusCode> {
+        if !mas.authorized(&headers) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        let revoked = mas
+            .sessions
+            .lock()
+            .unwrap()
+            .get(&id)
+            .ok_or(StatusCode::NOT_FOUND)?
+            .1;
+        if revoked {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        let n = mas.regenerate_calls.fetch_add(1, Ordering::SeqCst) + 1;
+        let token = format!("bot-{id}-{n}");
+        *mas.bot_token.lock().unwrap() = Some(token.clone());
+        Ok((StatusCode::CREATED, Json(session_json(&id, Some(&token)))))
+    }
+
     let app = Router::new()
         .route("/oauth2/token", post(token))
+        .route("/api/admin/v1/personal-sessions", post(create_session))
+        .route(
+            "/api/admin/v1/personal-sessions/{id}/regenerate",
+            post(regenerate),
+        )
         .route("/api/admin/v1/users/by-username/{name}", get(by_username))
         .route("/api/admin/v1/users", post(create_user))
         .route("/api/admin/v1/users/{id}/set-password", post(set_password))
@@ -242,22 +451,43 @@ struct TestApp {
     router: Router,
     state: Arc<AppState<MemoryInvitationStore>>,
     mas: Arc<FakeMas>,
+    hs: Arc<FakeHs>,
+}
+
+fn test_bot() -> Bot {
+    Bot::new(BotConfig {
+        username: "causette".into(),
+        display_name: "Causette".into(),
+        group_name: "Toute l'association".into(),
+    })
 }
 
 async fn app_with_ttl(ttl: i64) -> TestApp {
+    build_app(ttl, None).await
+}
+
+/// Application avec le robot et le groupe commun (pas encore mis en place : `bot.setup`).
+async fn app_with_bot() -> TestApp {
+    build_app(INVITE_TTL_SECS, Some(test_bot())).await
+}
+
+async fn build_app(ttl: i64, bot: Option<Bot>) -> TestApp {
     let (mas_url, mas) = spawn_fake_mas().await;
+    let (homeserver, hs) = spawn_fake_homeserver(mas.clone()).await;
     let http = reqwest::Client::new();
     let state = Arc::new(AppState {
         store: MemoryInvitationStore::default(),
         mas: MasClient::new(http.clone(), &mas_url, CLIENT_ID, CLIENT_SECRET),
         http,
-        homeserver: spawn_fake_homeserver().await,
+        homeserver,
         invite_ttl_secs: ttl,
+        bot,
     });
     TestApp {
         router: router(state.clone(), vec![]),
         state,
         mas,
+        hs,
     }
 }
 
@@ -448,7 +678,7 @@ async fn token_is_stored_hashed_only() {
     let app = app().await;
     let (_, token) = app.invite().await;
     assert!(token.len() >= 43);
-    let all = app.state.store.0.lock().unwrap().clone();
+    let all = app.state.store.invitations.lock().unwrap().clone();
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].token_hash, accueil::hash_token(&token));
     assert_ne!(all[0].token_hash, token.as_bytes());
@@ -708,19 +938,22 @@ async fn mas_token_revoked_early_is_renewed_once() {
 
 #[tokio::test]
 async fn wrong_mas_client_secret_is_an_internal_error() {
-    let (mas_url, _mas) = spawn_fake_mas().await;
+    let (mas_url, mas) = spawn_fake_mas().await;
+    let (homeserver, hs) = spawn_fake_homeserver(mas.clone()).await;
     let http = reqwest::Client::new();
     let state = Arc::new(AppState {
         store: MemoryInvitationStore::default(),
         mas: MasClient::new(http.clone(), &mas_url, CLIENT_ID, "mauvais"),
         http,
-        homeserver: spawn_fake_homeserver().await,
+        homeserver,
         invite_ttl_secs: INVITE_TTL_SECS,
+        bot: None,
     });
     let app = TestApp {
         router: router(state.clone(), vec![]),
         state,
-        mas: Arc::new(FakeMas::default()),
+        mas,
+        hs,
     };
     let (s, b) = app
         .call(Method::GET, "/v1/invitations", Some("token-admin1"), None)
@@ -755,4 +988,192 @@ async fn cors_allows_the_configured_origin_only() {
             .and_then(|v| v.to_str().ok());
         assert_eq!(got, expected, "{origin}");
     }
+}
+
+// --- robot et groupe commun -------------------------------------------------------------------
+
+impl TestApp {
+    fn bot(&self) -> &Bot {
+        self.state.bot.as_ref().unwrap()
+    }
+
+    fn rooms(&self) -> Vec<FakeRoom> {
+        self.hs.rooms.lock().unwrap().clone()
+    }
+
+    fn invites(&self) -> Vec<(String, String)> {
+        self.hs.invites.lock().unwrap().clone()
+    }
+}
+
+#[tokio::test]
+async fn setup_creates_the_robot_and_an_encrypted_group_once() {
+    let app = app_with_bot().await;
+    app.bot().setup(&app.state).await.unwrap();
+
+    // compte robot sans mot de passe, session avec la portée Matrix et un appareil dédié, courte durée
+    let robot = app.mas.user("causette").unwrap();
+    assert!(robot.password.is_none() && !robot.admin);
+    let scope = app.mas.last_scope.lock().unwrap().clone();
+    assert!(scope.contains("urn:matrix:client:api:*"));
+    assert!(scope.contains("urn:matrix:client:device:"));
+    assert_eq!(*app.mas.last_expires_in.lock().unwrap(), 3600);
+    assert_eq!(
+        app.hs.displayname.lock().unwrap().as_deref(),
+        Some("Causette")
+    );
+    assert_eq!(app.bot().user_id().as_deref(), Some("@causette:localhost"));
+
+    // groupe : chiffré, historique partagé, privé
+    let rooms = app.rooms();
+    assert_eq!(rooms.len(), 1);
+    assert_eq!(rooms[0].name, "Toute l'association");
+    assert!(rooms[0].encrypted);
+    assert_eq!(rooms[0].history, "shared");
+    assert_eq!(rooms[0].preset, "private_chat");
+    let stored = app.state.store.group().await.unwrap().unwrap();
+    assert_eq!(stored.room_id, rooms[0].id);
+
+    // idempotent : pas de doublon, pas de nouvelle session
+    app.bot().setup(&app.state).await.unwrap();
+    assert_eq!(app.rooms().len(), 1);
+    assert_eq!(app.mas.session_calls.load(Ordering::SeqCst), 1);
+
+    // « redémarrage » : même base, nouveau processus -> `regenerate`, ni nouvelle session ni doublon
+    test_bot().setup(&app.state).await.unwrap();
+    assert_eq!(app.rooms().len(), 1);
+    assert_eq!(app.mas.session_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(app.mas.regenerate_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        app.mas.create_calls.load(Ordering::SeqCst),
+        1,
+        "robot créé une fois"
+    );
+}
+
+#[tokio::test]
+async fn changed_group_name_renames_without_duplicate() {
+    let app = app_with_bot().await;
+    app.bot().setup(&app.state).await.unwrap();
+    let renamed = Bot::new(BotConfig {
+        group_name: "Tout le syndicat".into(),
+        ..BotConfig::default()
+    });
+    renamed.setup(&app.state).await.unwrap();
+    let rooms = app.rooms();
+    assert_eq!(rooms.len(), 1);
+    assert_eq!(rooms[0].name, "Tout le syndicat");
+    assert_eq!(
+        app.state.store.group().await.unwrap().unwrap().name,
+        "Tout le syndicat"
+    );
+}
+
+#[tokio::test]
+async fn redeem_invites_the_new_member_into_the_group() {
+    let app = app_with_bot().await;
+    app.bot().setup(&app.state).await.unwrap();
+    let (_, token) = app.invite().await;
+    let (s, _) = app.redeem(&token, "marie", "un-bon-mot-de-passe").await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(
+        app.invites(),
+        vec![(app.rooms()[0].id.clone(), "@marie:localhost".to_owned())]
+    );
+    assert!(app.state.store.group_invites().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn redeem_sets_the_bot_up_lazily_if_startup_did_not() {
+    let app = app_with_bot().await;
+    let (_, token) = app.invite().await;
+    let (s, _) = app.redeem(&token, "marie", "un-bon-mot-de-passe").await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(app.rooms().len(), 1);
+    assert_eq!(app.invites().len(), 1);
+}
+
+#[tokio::test]
+async fn failed_group_invite_does_not_fail_signup_and_is_retried() {
+    let app = app_with_bot().await;
+    app.bot().setup(&app.state).await.unwrap();
+    app.hs.fail_invites.store(true, Ordering::SeqCst);
+
+    let (_, token) = app.invite().await;
+    let (s, name) = app.redeem(&token, "marie", "un-bon-mot-de-passe").await;
+    assert_eq!((s, name.as_str()), (StatusCode::CREATED, "marie"));
+    assert!(app.invites().is_empty());
+    assert_eq!(app.state.store.group_invites().await.unwrap(), ["marie"]);
+
+    // reprise périodique une fois le homeserver rétabli
+    app.hs.fail_invites.store(false, Ordering::SeqCst);
+    app.bot().maintain(&app.state).await;
+    assert_eq!(app.invites().len(), 1);
+    assert_eq!(app.invites()[0].1, "@marie:localhost");
+    assert!(app.state.store.group_invites().await.unwrap().is_empty());
+
+    // plus rien à reprendre
+    app.bot().maintain(&app.state).await;
+    assert_eq!(app.invites().len(), 1);
+}
+
+#[tokio::test]
+async fn already_a_member_counts_as_invited() {
+    let app = app_with_bot().await;
+    app.bot().setup(&app.state).await.unwrap();
+    app.hs
+        .members
+        .lock()
+        .unwrap()
+        .push("@marie:localhost".into());
+    let (_, token) = app.invite().await;
+    let (s, _) = app.redeem(&token, "marie", "un-bon-mot-de-passe").await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert!(app.state.store.group_invites().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn expired_robot_token_is_regenerated() {
+    let app = app_with_bot().await;
+    app.bot().setup(&app.state).await.unwrap();
+    // le jeton expire côté homeserver
+    *app.mas.bot_token.lock().unwrap() = Some("expire-ailleurs".into());
+    let (_, token) = app.invite().await;
+    let (s, _) = app.redeem(&token, "marie", "un-bon-mot-de-passe").await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(app.invites().len(), 1);
+    assert_eq!(app.mas.regenerate_calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn revoked_robot_session_is_replaced() {
+    let app = app_with_bot().await;
+    app.bot().setup(&app.state).await.unwrap();
+    for (_, revoked) in app.mas.sessions.lock().unwrap().values_mut() {
+        *revoked = true;
+    }
+    *app.mas.bot_token.lock().unwrap() = Some("revoque".into());
+    let (_, token) = app.invite().await;
+    let (s, _) = app.redeem(&token, "marie", "un-bon-mot-de-passe").await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(app.invites().len(), 1);
+    assert_eq!(app.mas.session_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn bot_route_exposes_the_robot_id_once_ready() {
+    let app = app_with_bot().await;
+    let (s, b) = app.call(Method::GET, "/v1/bot", None, None).await;
+    assert_eq!(
+        (s, b["error"].as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("bot_unavailable"))
+    );
+    app.bot().setup(&app.state).await.unwrap();
+    let (s, b) = app.call(Method::GET, "/v1/bot", None, None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(b["user_id"], "@causette:localhost");
+    // sans robot configuré : indisponible
+    let plain = app_with_ttl(INVITE_TTL_SECS).await;
+    let (s, _) = plain.call(Method::GET, "/v1/bot", None, None).await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
 }

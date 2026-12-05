@@ -60,6 +60,41 @@ struct UserAttributes {
     admin: bool,
 }
 
+/// Session personnelle créée dans MAS : l'identifiant (stable) et le jeton (secret).
+pub struct PersonalSession {
+    pub id: String,
+    pub access_token: String,
+}
+
+#[derive(Deserialize)]
+struct SessionEnvelope {
+    data: SessionData,
+}
+
+#[derive(Deserialize)]
+struct SessionData {
+    id: String,
+    attributes: SessionAttributes,
+}
+
+#[derive(Deserialize)]
+struct SessionAttributes {
+    access_token: Option<String>,
+}
+
+impl SessionEnvelope {
+    fn into_session(self) -> Result<PersonalSession, MasError> {
+        Ok(PersonalSession {
+            id: self.data.id,
+            access_token: self
+                .data
+                .attributes
+                .access_token
+                .context("MAS n'a pas renvoyé de jeton pour la session personnelle")?,
+        })
+    }
+}
+
 pub struct MasClient {
     http: Client,
     /// URL de base de MAS, sans `/` final
@@ -190,4 +225,52 @@ impl MasClient {
             .await?;
         Self::ok(resp).map(|_| ())
     }
+
+    /// Crée une session personnelle pour `actor_user_id` (identifiant MAS) : un jeton d'accès Matrix
+    /// qui expire au bout de `expires_in` secondes (voir [`MasClient::regenerate_personal_session`]).
+    /// Le jeton n'est renvoyé qu'à cet appel.
+    pub async fn create_personal_session(
+        &self,
+        actor_user_id: &str,
+        human_name: &str,
+        scope: &str,
+        expires_in: u32,
+    ) -> Result<PersonalSession, MasError> {
+        let body = serde_json::json!({
+            "actor_user_id": actor_user_id,
+            "human_name": human_name,
+            "scope": scope,
+            "expires_in": expires_in,
+        });
+        let resp = self
+            .send(|c, base| {
+                c.post(format!("{base}/api/admin/v1/personal-sessions"))
+                    .json(&body)
+            })
+            .await?;
+        read_session(Self::ok(resp)?).await
+    }
+
+    /// Remplace le jeton d'une session personnelle par un nouveau. MAS répond 422 si la session a
+    /// été révoquée, 404 si elle n'existe plus : l'appelant doit alors en créer une nouvelle.
+    pub async fn regenerate_personal_session(
+        &self,
+        session_id: &str,
+        expires_in: u32,
+    ) -> Result<PersonalSession, MasError> {
+        let body = serde_json::json!({ "expires_in": expires_in });
+        let resp = self
+            .send(|c, base| {
+                c.post(format!(
+                    "{base}/api/admin/v1/personal-sessions/{session_id}/regenerate"
+                ))
+                .json(&body)
+            })
+            .await?;
+        read_session(Self::ok(resp)?).await
+    }
+}
+
+async fn read_session(resp: Response) -> Result<PersonalSession, MasError> {
+    resp.json::<SessionEnvelope>().await?.into_session()
 }
