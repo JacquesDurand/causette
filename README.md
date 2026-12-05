@@ -13,7 +13,7 @@ cd infra
 docker run --rm -v ./synapse:/config:ro -v ./data/synapse:/data -v ./.secrets:/secrets:ro \
   --entrypoint sh ghcr.io/element-hq/synapse:latest \
   -c "chown 991:991 /data && python -m synapse.app.homeserver --generate-keys -c /config/homeserver.yaml && chown -R 991:991 /data"
-docker compose up -d       # Postgres + Synapse (:8008) + MAS (:8080) + séquestre (:8090)
+docker compose up -d       # Postgres + Synapse (:8008) + MAS (:8080) + séquestre (:8090) + accueil (:8091)
 
 cd ../web
 pnpm install
@@ -31,15 +31,15 @@ ses données dans `data/postgres/19/docker` : sans migration, la stack repart su
 encore en Postgres 17 :
 
 ```bash
-docker compose stop synapse mas escrow
+docker compose stop synapse mas escrow accueil
 mkdir -p data/backup-pg17
-for db in synapse mas escrow; do
+for db in synapse mas escrow accueil; do
   docker compose exec -T postgres pg_dump -U causette -Fc $db > data/backup-pg17/$db.dump
 done
 docker compose stop postgres && mv data/postgres data/postgres-17
 git pull                                  # compose en Postgres 19
 docker compose up -d postgres             # recrée les bases vides (init.sql)
-for db in synapse mas escrow; do
+for db in synapse mas escrow accueil; do
   docker compose exec -T postgres pg_restore -U causette -d $db --exit-on-error < data/backup-pg17/$db.dump
 done
 docker compose up -d

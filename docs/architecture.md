@@ -21,7 +21,7 @@ Sommaire :
 ## 1. Vue d'ensemble des composants
 
 Une **instance par organisation**. Chaque instance comprend un homeserver Matrix (Synapse), un service d'authentification (MAS),
-notre service de séquestre, et une base Postgres partagée (une base logique par service).
+notre service de séquestre, notre service d'accueil (invitations, création des comptes), et une base Postgres partagée (une base logique par service).
 Le client est une application web (React + `matrix-js-sdk`, chiffrement en Rust compilé en WASM), destinée à être empaquetée avec Capacitor pour mobile.
 
 ```mermaid
@@ -40,9 +40,13 @@ flowchart LR
         MAS["MAS<br/>authentification OIDC<br/>:8080"]
         SYN["Synapse<br/>homeserver Matrix<br/>:8008"]
         ESC["Séquestre (Rust)<br/>:8090"]
-        PG[("Postgres<br/>bases : synapse, mas, escrow")]
+        ACC["Accueil (Rust)<br/>:8091"]
+        PG[("Postgres<br/>bases : synapse, mas, escrow, accueil")]
         SYN <-->|"introspection des jetons<br/>(secret partagé)"| MAS
         ESC -->|"whoami<br/>(vérifie le jeton)"| SYN
+        ACC -->|"whoami<br/>(vérifie le jeton)"| SYN
+        ACC -->|"API admin<br/>(client_credentials)"| MAS
+        ACC --> PG
         MAS --> PG
         SYN --> PG
         ESC --> PG
@@ -58,6 +62,7 @@ flowchart LR
 |---|---|---|
 | **MAS** | Comptes, mots de passe, sessions, émission des jetons OAuth 2.0 | Identifiants (mot de passe haché en argon2id), sessions navigateur, jetons |
 | **Synapse** | Salons, événements, synchronisation, clés publiques, sauvegarde des clés | Métadonnées (qui parle à qui, quand), **messages chiffrés**, secrets chiffrés |
+| **Accueil** | Invitations et création des comptes (§11) | Invitations (jeton haché) ; détient seul le client admin de MAS |
 | **Séquestre** | Garde la clé du coffre de secrets de chaque utilisateur | Clé du coffre, chiffrée avec la clé serveur |
 | **Client** | Toute la cryptographie de bout en bout | Seul endroit où les messages existent en clair |
 
@@ -354,6 +359,7 @@ Hypothèse retenue pour le MVP : **l'administrateur de l'instance est de confian
 | Vol / fuite de la base Synapse seule | ❌ | ✅ | Messages et secrets chiffrés de bout en bout |
 | Vol de la base du séquestre seule | ❌ | ❌ | Clés scellées avec la clé serveur |
 | Vol de la base **et** de la clé serveur du séquestre **et** de la base Synapse | ✅ | ✅ | Clé du coffre → secrets → sauvegarde → historique |
+| **Service accueil compromis** | ❌ (pas de clé de chiffrement) | ✅ | Pleins pouvoirs sur les comptes MAS (§11) : créer, bloquer, désactiver, changer un mot de passe, donc se connecter en tant que n'importe qui et lire l'historique que le séquestre remet à ce compte |
 | **Administrateur de l'instance** | ✅ (en théorie) | ✅ | Il a tout ce qu'il faut. Assumé dans le MVP, à dire clairement aux utilisateurs |
 | Membre exclu d'un groupe | ❌ pour les messages suivants | — | Nouvelle session Megolm après son départ ⚠️ à vérifier |
 | Personne non invitée | ❌ | ❌ | Salons privés, sur invitation |
@@ -432,3 +438,54 @@ Points de conception du volet B :
 ### À vérifier pendant la mise en œuvre
 
 - ⚠️ MSC4268 n'est pas encore dans la spécification Matrix stable : surveiller les changements à chaque montée de matrix-js-sdk. Les tests de bout en bout (`web/e2e`) couvrent les deux scénarios : invitation dans un groupe existant, et membre invité avant sa première connexion. Un test surveille aussi la présence de `shareRoomHistoryWithUser`, méthode interne de `RustCrypto` utilisée faute d'exposition dans `CryptoApi`.
+
+---
+
+## 11. Service accueil : invitations et création des comptes
+
+Petit service Rust (`accueil/`, axum + sqlx/Postgres, port 8091), **séparé du séquestre**. L'inscription libre est coupée en production : on entre dans l'organisation par une invitation d'un·e admin, et la page « Rejoindre » de Causette (hors périmètre de ce service) appelle les routes publiques ci-dessous.
+
+### Rôles
+
+- **Client admin MAS** : `client_credentials`, portée `urn:mas:admin`. Le client (`client_id` ULID, `client_secret_basic`) est déclaré dans la config de MAS (`clients` dans `.secrets/mas-secrets.yaml`, généré par `infra/setup.sh`, et `policy.data.admin_clients` dans `infra/mas/config.yaml`) ; la ressource `adminapi` est activée sur le listener web. Seul l'accueil connaît le secret (`MAS_CLIENT_SECRET_FILE`). Le jeton MAS est gardé en mémoire jusqu'à 30 s avant son expiration ; un 401 de MAS le renouvelle une fois.
+- **Authentification des appels** : jeton d'accès Matrix de la personne, vérifié par `whoami` auprès de Synapse, comme le séquestre.
+- **Routes d'admin** : en plus, `GET /api/admin/v1/users/by-username/{nom}` auprès de MAS doit donner `attributes.admin = true`. MAS est la seule source de vérité du statut admin (`set-admin`). Le premier admin se désigne au déploiement avec `mas-cli manage promote-admin`.
+
+### Routes
+
+Erreurs : JSON `{"error": "<code>"}`, codes stables en anglais, aucun texte d'interface. Dates en secondes Unix.
+
+| Méthode et chemin | Auth | Succès | Erreurs |
+|---|---|---|---|
+| `POST /v1/invitations` | admin | `201 {id, token, created_at, expires_at}` : le jeton en clair n'est renvoyé que là | `401 unauthorized`, `403 forbidden` |
+| `GET /v1/invitations` | admin | `200 {invitations: [{id, created_by, created_at, expires_at}]}` (en cours seulement) | `401`, `403` |
+| `DELETE /v1/invitations/{id}` | admin | `204` (idempotent) | `401`, `403`, `404 invitation_not_found`, `409 invitation_used` |
+| `POST /v1/invitations/verify` `{token}` | publique | `200 {valid: true, expires_at}` | `404 invitation_not_found`, `410 invitation_used`, `invitation_cancelled` ou `invitation_expired` |
+| `POST /v1/invitations/redeem` `{token, username, password}` | publique | `201 {username}` | ceux de `verify`, plus `400 invalid_username`, `409 username_taken`, `400 weak_password` |
+
+`500 internal_error` si MAS ou Synapse est injoignable ou répond de façon inattendue. Le jeton d'invitation voyage dans le corps JSON, jamais dans l'URL, pour ne pas apparaître dans les journaux d'accès.
+
+### Invitations
+
+- Jeton : 256 bits du générateur cryptographique du système, base64 URL. **Seul son SHA-256 est stocké** : une fuite de la base ne donne pas de lien utilisable.
+- Usage unique, expiration au bout de 7 jours, annulation possible. Les invitations expirées, utilisées ou annulées donnent la même page « Ce lien n'est plus valable » côté client, mais des codes distincts côté API.
+- Identifiant : minuscules, chiffres, `.`, `_`, `-`, 64 caractères au plus (vérifié avant tout appel à MAS) ; MAS peut en plus le refuser (`invalid_username`).
+
+### Atomicité de l'utilisation
+
+1. L'invitation est **réservée** par un `UPDATE` conditionnel (non utilisée, non annulée, non expirée, non réservée) : un seul appel concurrent la gagne, les autres reçoivent `invitation_used`. Cela se fait **avant** tout appel à MAS.
+2. Création du compte dans MAS (`POST /users`) puis mot de passe (`POST /users/{id}/set-password`).
+3. Succès : l'invitation est marquée utilisée. Refus de MAS (identifiant pris ou invalide, mot de passe faible) : la réservation est libérée, la personne corrige et réessaie avec la même invitation. Une réservation abandonnée par un plantage redevient prenable après 2 minutes.
+
+**Mot de passe faible.** MAS n'a pas de « test à blanc » : `set-password` ne vient qu'après la création du compte, qui existe donc sans mot de passe (il ne peut pas se connecter). Le service note ce compte sur l'invitation sans le désactiver (un compte désactivé garderait son identifiant et la personne verrait « identifiant pris » à l'essai suivant). Au prochain essai avec le même identifiant, le compte est repris ; avec un autre identifiant accepté, l'ancien compte est désactivé ; à l'annulation de l'invitation aussi. Une invitation simplement abandonnée laisse un compte sans mot de passe, inoffensif, que l'admin peut désactiver.
+
+### Modèle de menace
+
+| Si… | Alors… |
+|---|---|
+| Quelqu'un obtient un lien d'invitation | Il peut créer **un** compte avant l'expiration (7 jours) ou l'annulation. D'où la durée courte et l'annulation. |
+| Quelqu'un devine un jeton | Impossible en pratique (256 bits). Pas de limitation de débit dans le service : la mettre au reverse proxy en production. |
+| La base de l'accueil fuite | Les jetons sont hachés : aucun lien utilisable. On y voit qui a invité, quand, et les identifiants créés. |
+| Le jeton Matrix d'un·e admin fuite | Cette personne peut inviter ; c'est le même risque que son compte. |
+| **Le service accueil est compromis** | L'attaquant détient le client admin de MAS : il peut **créer, verrouiller, désactiver des comptes, changer des mots de passe, se donner le statut admin**, donc se connecter comme n'importe qui. Il ne détient aucune clé de chiffrement, mais un mot de passe changé donne accès à la clé du coffre que le séquestre remet à ce compte (§9). C'est pourquoi le service est **séparé du séquestre** : les droits admin de MAS et les clés du séquestre ne vivent pas dans le même processus, la même base ni le même fichier de secrets. |
+| L'API admin de MAS est exposée sur Internet | Elle est protégée par jeton, mais n'a pas à être publique : en production, ne laisser passer que `/oauth2/token` et le reste du site, et filtrer `/api/admin` au reverse proxy (en dev elle est sur le port 8080). |
