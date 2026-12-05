@@ -22,5 +22,7 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // src/site importe ../site (hors du contexte de build Docker) : testé par Vitest, pas compilé par tsc.
+  "exclude": ["src/site"]
 }

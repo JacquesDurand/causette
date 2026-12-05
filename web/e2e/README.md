@@ -41,3 +41,6 @@ cd ../web && pnpm test:e2e
 - Autre adresse que `:8081` (par ex. `pnpm dev`) : `E2E_BASE_URL=http://localhost:5173 pnpm test:e2e`.
 - En cas d'échec : captures et traces dans `test-results/` (`pnpm exec playwright show-trace …`).
 - La CI lance ces tests dans le workflow `e2e` (stack démarrée par `docker compose`).
+- `site-repli.spec.ts` teste le domaine produit (service `site`, `http://localhost:8082`) : page de repli
+  `/rejoindre/<domaine>#t=…`, refus des domaines malveillants, jeton absent des requêtes, `assetlinks.json`.
+  Autre adresse : `E2E_SITE_URL=http://… pnpm test:e2e`.

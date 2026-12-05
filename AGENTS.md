@@ -22,7 +22,8 @@ s'en servir, c'est un bug de conception.
 | `web/src/ui/` | Composants d'interface. |
 | `escrow/` | Service de séquestre en Rust (axum, sqlx/Postgres, AES-256-GCM). |
 | `accueil/` | Service d'invitations et de création des comptes en Rust (axum, sqlx/Postgres, client admin MAS). Séparé du séquestre. |
-| `infra/` | Stack de dev Docker Compose : Postgres, Synapse, MAS, séquestre, accueil. |
+| `site/` | Domaine produit : site statique sans build (accueil provisoire, page de repli `/rejoindre/<domaine>`, `assetlinks.json` généré au démarrage), servi par nginx. |
+| `infra/` | Stack de dev Docker Compose : Postgres, Synapse, MAS, séquestre, accueil, site. |
 | `docs/` | `architecture.md` (flux, schémas, modèle de menace), `roadmap.md` (jalons, labels). |
 
 ## Vérifications (identiques à la CI)

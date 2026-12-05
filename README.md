@@ -13,7 +13,7 @@ cd infra
 docker run --rm -v ./synapse:/config:ro -v ./data/synapse:/data -v ./.secrets:/secrets:ro \
   --entrypoint sh ghcr.io/element-hq/synapse:latest \
   -c "chown 991:991 /data && python -m synapse.app.homeserver --generate-keys -c /config/homeserver.yaml && chown -R 991:991 /data"
-docker compose up -d       # Postgres + Synapse (:8008) + MAS (:8080) + séquestre (:8090) + accueil (:8091)
+docker compose up -d       # Postgres + Synapse (:8008) + MAS (:8080) + séquestre (:8090) + accueil (:8091) + site (:8082)
 
 cd ../web
 pnpm install
@@ -22,6 +22,12 @@ pnpm dev                   # http://localhost:5173
 
 Comptes de test : voir `infra/dev-users.md`.
 Astuce : ouvrir un second compte sur http://127.0.0.1:5173 (stockage séparé de localhost).
+
+Domaine produit (`site/`, port 8082) : page d'accueil provisoire et page de repli des liens d'invitation,
+par ex. http://localhost:8082/rejoindre/localhost:8081#t=abc (renvoie vers le client web de l'organisation).
+Variables du service `site` (voir `infra/compose.yaml`) : `ANDROID_PACKAGE` et `ANDROID_CERT_SHA256`
+(`/.well-known/assetlinks.json`, valeurs factices en dev), `APP_INSTALL_URL` (bouton « Installer l'appli »,
+masqué si vide).
 
 ### Stack créée avec Postgres 17
 
