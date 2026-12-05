@@ -85,14 +85,15 @@ test('2. une deuxième personne arrive : elle lit les messages envoyés après s
   await expect(first.page.locator('.timeline .msg', { hasText: `reponse-${suffix}` })).toBeVisible({ timeout: 60_000 })
 })
 
-test('3. historique antérieur à l’arrivée : limite connue, non lisible', async () => {
+test('3. historique antérieur à l’arrivée : limite connue, masqué par une seule ligne discrète', async () => {
   // Le robot n'a pas de chiffrement : il ne peut ni envoyer les clés du groupe ni lancer le rattrapage
-  // d'historique (#65, fait par l'invitant). Un message écrit AVANT l'arrivée s'affiche donc comme
-  // « pas encore lisible ». Voir docs/architecture.md §11. Si cette limite est levée un jour, ce test
-  // échouera : mettre alors à jour la doc et l'assertion.
+  // d'historique (#65, fait par l'invitant). Un message écrit AVANT l'arrivée est donc
+  // illisible. Il n'est pas affiché : une seule ligne discrète le signale. Voir docs/architecture.md §11.
+  // Si cette limite est levée un jour, ce test échouera : mettre alors à jour la doc et l'assertion.
   const timeline = second.page.locator('.timeline')
   await expect(timeline).not.toContainText(`avant-arrivee-${suffix}`)
-  await expect(timeline).toContainText('Ce message n’est pas encore lisible sur cet appareil.')
+  await expect(timeline).toContainText('Les messages échangés avant votre arrivée dans ce groupe ne sont pas affichés.')
+  await expect(timeline).not.toContainText('pas encore lisible')
   await expectNoCryptoJargon(second.page)
   await adminPage.context().close()
   await first.close()

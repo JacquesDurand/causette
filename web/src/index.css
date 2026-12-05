@@ -66,6 +66,7 @@ button { font: inherit; cursor: pointer; border-radius: 12px; border: none; padd
 .bubble { background: var(--bubble); padding: 0.55em 0.9em; border-radius: 16px; white-space: pre-wrap; word-break: break-word; }
 .msg.mine .bubble { background: var(--bubble-mine); }
 .bubble.muted { font-style: italic; color: var(--text); }
+.timeline-note { align-self: center; margin: 0 0 0.5rem; font-size: 0.85rem; font-style: italic; color: var(--text); text-align: center; }
 .pending-notice { color: var(--text); background: var(--panel); border-bottom: 1px solid var(--border); margin: 0; padding: 0.5em 0.75rem; font-size: 0.9rem; }
 .composer { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); background: var(--panel); }
 .composer input { flex: 1; font: inherit; padding: 0.7em 1em; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }

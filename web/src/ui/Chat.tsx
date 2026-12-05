@@ -4,6 +4,7 @@ import { checkIsAdmin } from '../accueil/admin'
 import { acceptBotInvites, fetchBotUserId } from '../accueil/commonGroup'
 import { getConfig } from '../matrix/config'
 import { AssociationInviteDialog } from './AssociationInviteDialog'
+import { arrivalTs, visibleMessages } from './timeline'
 import { CreateGroupDialog } from './CreateGroupDialog'
 import { InviteMemberDialog } from './InviteMemberDialog'
 import { useClientUpdates } from './useClientUpdates'
@@ -146,6 +147,7 @@ function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; ti
   const bottom = useRef<HTMLDivElement>(null)
   const unconnected = useUnconnectedMembers(client, room)
   const events = room.getLiveTimeline().getEvents()
+  const { shown, hiddenBefore } = visibleMessages(events, arrivalTs(room, client.getUserId()))
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth' })
@@ -185,7 +187,10 @@ function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; ti
         />
       </header>
       <div className="timeline">
-        {events.filter(isDisplayable).map((ev) => (
+        {hiddenBefore > 0 && (
+          <p className="timeline-note">Les messages échangés avant votre arrivée dans ce groupe ne sont pas affichés.</p>
+        )}
+        {shown.map((ev) => (
           <Message key={ev.getId() ?? ev.getTxnId()} ev={ev} mine={ev.getSender() === client.getUserId()} room={room} />
         ))}
         <div ref={bottom} />
@@ -203,10 +208,6 @@ function RoomView({ client, room, tick }: { client: MatrixClient; room: Room; ti
       </form>
     </>
   )
-}
-
-function isDisplayable(ev: MatrixEvent) {
-  return ev.getType() === EventType.RoomMessage || ev.isEncrypted()
 }
 
 function Message({ ev, mine, room }: { ev: MatrixEvent; mine: boolean; room: Room }) {
