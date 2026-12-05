@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Build de dev uniquement : la stack locale est en http://localhost:* et le domaine produit de dev aussi. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application android:networkSecurityConfig="@xml/network_security_config">
+        <activity android:name=".MainActivity" tools:node="merge">
+            <!-- Domaine produit de dev en http (non vérifiable : voir docs/android.md) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" android:host="${productHost}" android:port="${productPort}" />
+                <data android:pathPrefix="/rejoindre/" />
+                <data android:path="/oauth/retour" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

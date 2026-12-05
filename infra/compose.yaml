@@ -56,7 +56,8 @@ services:
       ESCROW_KEY_FILE: /secrets/escrow_key
       # Route admin d'effacement des clés, réservée au service accueil (secret partagé)
       ADMIN_SECRET_FILE: /secrets/escrow_admin_secret
-      ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081
+      # https://localhost : origine de la coque Android (Capacitor), dev uniquement (voir docs/spikes/capacitor.md)
+      ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081,https://localhost
     volumes:
       - ./.secrets/escrow_key:/secrets/escrow_key:ro
       - ./.secrets/escrow_admin_secret:/secrets/escrow_admin_secret:ro
@@ -81,7 +82,7 @@ services:
       BOT_USERNAME: causette
       BOT_DISPLAY_NAME: Causette
       COMMON_GROUP_NAME: Toute l'association
-      ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081
+      ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081,https://localhost
     volumes:
       # Seulement ses propres secrets : jamais la clé du séquestre (escrow_key) ni ceux de MAS.
       - ./.secrets/accueil_client_secret:/secrets/accueil_client_secret:ro

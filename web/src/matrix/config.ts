@@ -1,3 +1,5 @@
+import { IS_NATIVE, NATIVE_CLIENT_URI, NATIVE_REDIRECT_URI } from '../native/platform'
+
 export interface OrganizationConfig {
   name: string
   logoUrl?: string
@@ -18,7 +20,9 @@ export interface AppConfig {
   theme?: ThemeConfig
 }
 
-export const REDIRECT_URI = `${window.location.origin}/`
+export const REDIRECT_URI = IS_NATIVE ? NATIVE_REDIRECT_URI : `${window.location.origin}/`
+/** Adresse de l'appli déclarée à MAS : le domaine produit en natif, l'origine du client web sinon. */
+export const CLIENT_URI = IS_NATIVE ? NATIVE_CLIENT_URI : `${window.location.origin}/`
 export const APP_NAME = 'Causette'
 
 /** Valeurs utilisées en dev quand /config.json est absent (comportement actuel conservé). */
@@ -33,6 +37,11 @@ let current: AppConfig = FALLBACK_CONFIG
 /** Configuration chargée au démarrage. À n'appeler qu'après `loadConfig()`. */
 export function getConfig(): AppConfig {
   return current
+}
+
+/** Natif : l'organisation vient du lien d'invitation, pas d'un /config.json embarqué. */
+export function setConfig(config: AppConfig): void {
+  current = config
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

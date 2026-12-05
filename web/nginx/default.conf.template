@@ -33,7 +33,14 @@ server {
     location = /index.html {
         expires -1;
     }
+    # config.json est public (aucun secret) et lu par l'appli Android (origine propre à la coque native),
+    # quand une invitation désigne ce domaine : CORS ouvert pour ce seul fichier, sans identifiants.
     location = /config.json {
         expires -1;
+        # Un add_header dans un bloc remplace ceux du parent : on répète les en-têtes de sécurité.
+        add_header Access-Control-Allow-Origin "*" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${CAUSETTE_CONNECT_SRC}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     }
 }

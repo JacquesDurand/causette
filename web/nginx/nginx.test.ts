@@ -64,4 +64,13 @@ describe('default.conf.template', () => {
   it('garde les variables nginx ($uri) intactes', () => {
     expect(template).toContain('try_files $uri $uri/ /index.html;')
   })
+
+  it('ouvre CORS pour le seul /config.json (lu par l\'appli Android) et garde les en-têtes de sécurité', () => {
+    expect(template.match(/Access-Control-Allow-Origin/g)).toHaveLength(1)
+    const block = /location = \/config\.json \{([^}]*)\}/.exec(template)![1]
+    expect(block).toContain('Access-Control-Allow-Origin "*"')
+    expect(block).toContain('Content-Security-Policy')
+    expect(block).toContain('X-Content-Type-Options')
+    expect(block).not.toContain('Allow-Credentials')
+  })
 })
