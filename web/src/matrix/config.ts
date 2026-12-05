@@ -1,3 +1,5 @@
+import { IS_NATIVE, NATIVE_REDIRECT_URI } from '../native/platform'
+
 export interface OrganizationConfig {
   name: string
   logoUrl?: string
@@ -16,7 +18,7 @@ export interface AppConfig {
   theme?: ThemeConfig
 }
 
-export const REDIRECT_URI = `${window.location.origin}/`
+export const REDIRECT_URI = IS_NATIVE ? NATIVE_REDIRECT_URI : `${window.location.origin}/`
 export const APP_NAME = 'Causette'
 
 /** Valeurs utilisées en dev quand /config.json est absent (comportement actuel conservé). */
