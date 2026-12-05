@@ -14,6 +14,8 @@ export default defineConfig({
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:8081',
     locale: 'fr-FR',
+    // Démo locale : certificats internes de Caddy (E2E_IGNORE_HTTPS_ERRORS=1), jamais en CI.
+    ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS_ERRORS === '1',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

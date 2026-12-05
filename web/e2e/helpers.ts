@@ -4,6 +4,13 @@ import { expect, type Page } from '@playwright/test'
 
 const INFRA_DIR = fileURLToPath(new URL('../../infra', import.meta.url))
 
+// Par défaut la stack de dev (infra/compose.yaml, serveur « localhost »). Pour viser une autre stack,
+// par exemple la démo (infra/demo, issue #91) : E2E_COMPOSE_ARGS="-p causette-demo --env-file … -f …",
+// E2E_HOMESERVER_URL et E2E_SERVER_NAME (voir e2e/README.md).
+export const HOMESERVER_URL = process.env.E2E_HOMESERVER_URL ?? 'http://localhost:8008'
+export const SERVER_NAME = process.env.E2E_SERVER_NAME ?? 'localhost'
+export const COMPOSE_ARGS = (process.env.E2E_COMPOSE_ARGS ?? '').split(/\s+/).filter(Boolean)
+
 export interface TestUser {
   login: string
   password: string
@@ -18,13 +25,13 @@ export function registerUser(prefix: string, displayName: string): TestUser {
   execFileSync(
     'docker',
     [
-      'compose', 'exec', '-T', 'mas', 'mas-cli', 'manage', 'register-user',
+      'compose', ...COMPOSE_ARGS, 'exec', '-T', 'mas', 'mas-cli', 'manage', 'register-user',
       '-c', '/config/config.yaml', '-c', '/secrets/mas-secrets.yaml',
       '--yes', '--password', password, '--display-name', displayName, login,
     ],
     { cwd: INFRA_DIR, stdio: 'pipe' },
   )
-  return { login, password, displayName, mxid: `@${login}:localhost` }
+  return { login, password, displayName, mxid: `@${login}:${SERVER_NAME}` }
 }
 
 /**
@@ -59,7 +66,7 @@ export function promoteAdmin(user: TestUser): void {
   execFileSync(
     'docker',
     [
-      'compose', 'exec', '-T', 'mas', 'mas-cli', 'manage', 'promote-admin',
+      'compose', ...COMPOSE_ARGS, 'exec', '-T', 'mas', 'mas-cli', 'manage', 'promote-admin',
       '-c', '/config/config.yaml', '-c', '/secrets/mas-secrets.yaml', user.login,
     ],
     { cwd: INFRA_DIR, stdio: 'pipe' },
