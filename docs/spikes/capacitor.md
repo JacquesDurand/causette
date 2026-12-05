@@ -201,7 +201,6 @@ plugin ; `allowBackup=false` dès maintenant ; ne pas viser davantage tant qu'In
   jeton (access token ~5 min) en natif avec l'appli en arrière-plan ; notifications.
 - Process tué par Android pendant la connexion (voir point 3).
 - App Links https ; plugin de stockage sécurisé ; build `release` (signature, minification).
-- Le client web (`pnpm test:e2e`) : lancé en fin de spike, voir le résultat dans la PR.
 
 ## Recommandation
 
