@@ -104,3 +104,16 @@ services:
       - ./web/config.json:/usr/share/nginx/html/config.json:ro
     ports:
       - "8081:8080"
+
+  # Domaine produit (dev) : page d'accueil provisoire, page de repli /rejoindre/<domaine>, assetlinks.json.
+  site:
+    restart: unless-stopped
+    build: ../site
+    environment:
+      # dev uniquement : valeurs factices, sans rapport avec une vraie clé de signature
+      ANDROID_PACKAGE: "app.causette.demo"
+      ANDROID_CERT_SHA256: "DE:AD:BE:EF:DE:AD:BE:EF:DE:AD:BE:EF:DE:AD:BE:EF:DE:AD:BE:EF:DE:AD:BE:EF:DE:AD:BE:EF:DE:AD:BE:EF"
+      # Lien « Installer l'appli » : absent en dev, le bouton est alors masqué.
+      APP_INSTALL_URL: ""
+    ports:
+      - "8082:8080"

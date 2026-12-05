@@ -1,0 +1,36 @@
+/* Couleurs et typographie reprises de web/src/index.css (copie : le site ne dépend pas du build web). */
+:root {
+  --bg: #f6f4ef;
+  --panel: #ffffff;
+  --text: #1f2328;
+  --muted: #6b6f76;
+  --accent: #2f6f4f;
+  --accent-text: #ffffff;
+  --border: #e2dfd7;
+  --error: #b3261e;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 18px;
+  color: var(--text);
+  background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181b; --panel: #1f2226; --text: #eceae4; --muted: #9aa0a6;
+    --accent: #5fb58a; --accent-text: #0e1a13; --border: #30343a; --error: #ff8a80;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); }
+main { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1rem; text-align: center; max-width: 34rem; margin: 0 auto; }
+main > div { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+h1 { font-size: 1.6rem; margin: 0; }
+p { margin: 0; line-height: 1.5; }
+[hidden] { display: none !important; }
+.muted { color: var(--muted); }
+.error { color: var(--error); }
+.actions { display: flex; flex-direction: column; gap: 0.75rem; align-items: center; }
+.org { font-weight: 700; font-size: 1.2rem; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 0.5em 1em; overflow-wrap: anywhere; }
+.button-link { display: inline-block; font-size: 1.15rem; padding: 0.9em 1.4em; min-width: 16rem; border-radius: 12px; text-decoration: none; text-align: center; }
+.primary { background: var(--accent); color: var(--accent-text); }
+.secondary { color: var(--text); border: 2px solid var(--accent); }
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }

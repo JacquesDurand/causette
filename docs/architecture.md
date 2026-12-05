@@ -15,6 +15,8 @@ Sommaire :
 8. [Cycle de vie de la session](#8-cycle-de-vie-de-la-session)
 9. [Modèle de menace : qui peut lire quoi](#9-modèle-de-menace--qui-peut-lire-quoi)
 10. [Partage de l'historique avec les nouveaux membres](#10-partage-de-lhistorique-avec-les-nouveaux-membres)
+11. [Service accueil : invitations et création des comptes](#11-service-accueil--invitations-et-création-des-comptes)
+12. [Domaine produit : site statique](#12-domaine-produit--site-statique)
 
 ---
 
@@ -559,3 +561,26 @@ Les comptes ne se créent plus que par le service accueil (API admin) ou `mas-cl
 
 - Un message écrit **après** l'arrivée d'une personne est lu par elle (les membres déjà présents partagent la clé de groupe avec le nouveau membre de façon habituelle, historique `shared`).
 - Un message écrit **avant** son arrivée **n'est pas lisible** : le rattrapage d'historique (#65, `shareRoomHistoryWithUser`) n'est lancé que par l'invitant, ici le robot qui n'a pas les clés ; et la sauvegarde/le séquestre ne couvrent que les clés de la personne elle-même. Conformément au principe « lisible ou absent » (§10), ces messages ne sont pas affichés un par un : une seule ligne discrète en haut de la conversation indique « Les messages échangés avant votre arrivée dans ce groupe ne sont pas affichés. » (`web/src/ui/timeline.ts`, règle valable pour tous les groupes : message illisible et antérieur au « join » de la personne). Si les clés arrivent plus tard, le message est déchiffré et réapparaît. Piste : faire lancer le rattrapage par un membre déjà présent à l'arrivée d'un nouveau membre du groupe commun (à décider, hors de cette issue).
+
+---
+
+## 12. Domaine produit : site statique
+
+Décision de l'issue #19 (appli unique, lien d'invitation B1). Le **domaine produit** (`site/`, nginx, port 8082 en dev) ne sert que des **fichiers statiques** : aucune base, aucune API, aucun compte. Son nom reste un réglage (non choisi).
+
+| Chemin | Rôle |
+|---|---|
+| `/` | Page d'accueil provisoire (en attendant la page de présentation, #28) |
+| `/rejoindre/<domaine>` | Page de repli, même page quel que soit le domaine : appli non installée. Affiche le domaine de l'organisation, propose « Continuer dans le navigateur » et, si configuré, « Installer l'appli » |
+| `/.well-known/assetlinks.json` | Liens d'appli Android, généré au démarrage du conteneur à partir d'un modèle (`ANDROID_PACKAGE`, `ANDROID_CERT_SHA256`), servi en `application/json` |
+
+Lien d'invitation : `https://<domaine-produit>/rejoindre/<domaine-de-l-organisation>#t=<jeton>`. La page de repli renvoie vers `<schéma>://<domaine>/rejoindre#t=<jeton>` (`https`, sauf `http` pour `localhost` et `127.0.0.1` en dev).
+
+**Ce que le domaine produit voit, et ne voit pas**
+- Il voit : l'adresse demandée, donc **le domaine de l'organisation** (chemin du lien), l'adresse IP et le navigateur du visiteur, comme tout serveur web.
+- Il ne voit jamais le **jeton** : il est dans le fragment (`#t=`), que le navigateur n'envoie pas. La page lit le fragment en JavaScript, ne fait aucune requête (CSP `connect-src 'none'`, pas de `fetch`, pas d'analytique) et n'envoie pas de `Referer` (`no-referrer`).
+- Il ne voit ni messages, ni comptes, ni mots de passe, ni clés.
+
+**Redirection ouverte** : la valeur après `/rejoindre/` n'est suivie que si c'est un nom d'hôte seul (`site/host.js`) : nom de domaine valide ou `localhost`/`127.0.0.1`, port facultatif, rien d'autre (ni chemin, identifiants, schéma, espace, caractère encodé, adresse IP autre que 127.0.0.1). Sinon, message « Ce lien n'est pas valable » et aucun lien. Le jeton doit aussi être au format base64 URL. Tests : `web/src/site/host.test.ts` (validation) et `web/e2e/site-repli.spec.ts`.
+
+**Hameçonnage** : la page affiche le domaine de l'organisation en toutes lettres, mais un lien forgé vers un domaine tiers reste possible, comme pour tout lien d'invitation ; le jeton n'est utile qu'auprès de l'organisation qui l'a émis.
