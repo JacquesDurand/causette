@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EventType, KnownMembership, MsgType, Preset, type MatrixClient, type MatrixEvent, type Room } from 'matrix-js-sdk'
 import { checkIsAdmin } from '../accueil/admin'
+import { acceptBotInvites, fetchBotUserId } from '../accueil/commonGroup'
 import { getConfig } from '../matrix/config'
 import { AssociationInviteDialog } from './AssociationInviteDialog'
 import { CreateGroupDialog } from './CreateGroupDialog'
@@ -53,6 +54,18 @@ export function Chat({ client, onLogout }: Props) {
     [client, tick],
   )
   const room = selected ? client.getRoom(selected) : null
+
+  // Groupe commun : les invitations du robot Causette sont acceptées sans écran, les autres jamais.
+  const botUserId = useRef<Promise<string | null> | null>(null)
+  const attemptedJoins = useRef(new Set<string>())
+  useEffect(() => {
+    if (!rooms.some((r) => r.getMyMembership() === KnownMembership.Invite)) return
+    botUserId.current ??= fetchBotUserId()
+    void botUserId.current.then((bot) => {
+      if (bot) void acceptBotInvites(client, bot, attemptedJoins.current)
+      else botUserId.current = null
+    })
+  }, [client, rooms])
 
   const createGroup = async (name: string, invite?: string) => {
     const { room_id } = await client.createRoom({
