@@ -1,5 +1,9 @@
 # Spike #18 : le client web dans une appli Android/iOS (Capacitor)
 
+> Bilan du spike, tel que rédigé alors. L'appli unique de l'issue #90 le remplace en pratique (identifiant
+> `app.causette.demo`, organisation lue dans le lien d'invitation, liens d'appli, CSP, `pendingLogin` persistant) :
+> voir [../android.md](../android.md). Les commandes et valeurs `coop.causette.app` plus bas sont celles du spike.
+
 Bilan factuel du spike. Tout ce qui est marqué « observé » a été vu sur l'émulateur Android
 (`medium_phone`, Android 16, API 36, WebView Chrome 133) contre la stack Docker locale. **Rien n'a été
 testé sur iOS** : ce qui le concerne vient de la documentation citée.
