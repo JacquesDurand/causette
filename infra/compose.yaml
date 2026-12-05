@@ -54,9 +54,12 @@ services:
       DATABASE_URL: postgresql://causette:causette@postgres/escrow
       HOMESERVER_URL: http://synapse:8008
       ESCROW_KEY_FILE: /secrets/escrow_key
+      # Route admin d'effacement des clés, réservée au service accueil (secret partagé)
+      ADMIN_SECRET_FILE: /secrets/escrow_admin_secret
       ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081
     volumes:
-      - ./.secrets:/secrets:ro
+      - ./.secrets/escrow_key:/secrets/escrow_key:ro
+      - ./.secrets/escrow_admin_secret:/secrets/escrow_admin_secret:ro
     ports:
       - "8090:8090"
     depends_on:
@@ -71,18 +74,24 @@ services:
       MAS_URL: http://mas:8080
       MAS_CLIENT_ID: 01KT7ACC3E1HDEV0000000000A
       MAS_CLIENT_SECRET_FILE: /secrets/accueil_client_secret
+      # Départ d'un membre : effacement de son entrée au séquestre
+      ESCROW_URL: http://escrow:8090
+      ESCROW_ADMIN_SECRET_FILE: /secrets/escrow_admin_secret
       # Robot et groupe commun (valeurs par défaut, réglables par organisation)
       BOT_USERNAME: causette
       BOT_DISPLAY_NAME: Causette
       COMMON_GROUP_NAME: Toute l'association
       ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081
     volumes:
-      - ./.secrets:/secrets:ro
+      # Seulement ses propres secrets : jamais la clé du séquestre (escrow_key) ni ceux de MAS.
+      - ./.secrets/accueil_client_secret:/secrets/accueil_client_secret:ro
+      - ./.secrets/escrow_admin_secret:/secrets/escrow_admin_secret:ro
     ports:
       - "8091:8091"
     depends_on:
       postgres: { condition: service_healthy }
       mas: { condition: service_started }
+      escrow: { condition: service_started }
 
   web:
     restart: unless-stopped

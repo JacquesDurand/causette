@@ -360,8 +360,10 @@ Hypothèse retenue pour le MVP : **l'administrateur de l'instance est de confian
 | Vol de la base du séquestre seule | ❌ | ❌ | Clés scellées avec la clé serveur |
 | Vol de la base **et** de la clé serveur du séquestre **et** de la base Synapse | ✅ | ✅ | Clé du coffre → secrets → sauvegarde → historique |
 | **Service accueil compromis** | ❌ (pas de clé de chiffrement) | ✅ | Pleins pouvoirs sur les comptes MAS (§11) : créer, bloquer, désactiver, changer un mot de passe, donc se connecter en tant que n'importe qui et lire l'historique que le séquestre remet à ce compte |
+| **Séquestre : route admin** (`DELETE /v1/admin/recovery-key/{user_id}`) | — | — | Authentifiée par un secret partagé avec le service accueil (`ADMIN_SECRET_FILE`, comparaison en temps constant ; sans secret, route désactivée en 404). Elle ne sait qu'**effacer** : jamais lire, jamais écrire. Qui détient ce secret (donc **un accueil compromis**) peut effacer les entrées du séquestre : les personnes concernées perdent la restauration automatique de leur historique sur un nouvel appareil (écran « Vos anciens messages… », §4), mais aucune clé n'est divulguée. En production, ne pas exposer `/v1/admin/` par le proxy public |
 | **Administrateur de l'instance** | ✅ (en théorie) | ✅ | Il a tout ce qu'il faut. Assumé dans le MVP, à dire clairement aux utilisateurs |
-| Membre exclu d'un groupe | ❌ pour les messages suivants | — | Nouvelle session Megolm après son départ ⚠️ à vérifier |
+| Membre exclu d'un groupe | ❌ pour les messages suivants | — | Nouvelle session Megolm après son départ (vérifié en e2e, `depart.spec.ts`, §11) |
+| **Membre retiré de l'association** | ❌ pour les messages suivants | — | Compte désactivé (sessions coupées, plus de connexion), départ de ses groupes, entrée du séquestre effacée, nouvelles clés de groupe (§11). Il garde ce qu'il avait déjà lu et les clés qu'il avait déjà reçues |
 | Personne non invitée | ❌ | ❌ | Salons privés, sur invitation |
 | **Nouveau membre invité** | ✅ historique antérieur | ✅ | Choix produit (§10) : partage de l'historique à l'invitation, comme pour un nouvel adhérent qui consulte les archives |
 
@@ -464,6 +466,9 @@ Erreurs : JSON `{"error": "<code>"}`, codes stables en anglais, aucun texte d'in
 | `POST /v1/invitations/redeem` `{token, username, password}` | publique | `201 {username}` | ceux de `verify`, plus `400 invalid_username`, `409 username_taken`, `400 weak_password` |
 | `GET /v1/bot` | publique | `200 {user_id}` : identifiant Matrix du robot | `503 bot_unavailable` tant que le robot n'est pas en place |
 
+| `GET /v1/members` | admin | `200 {members: [{user_id, username, display_name, admin}]}` : comptes actifs (ni verrouillés ni désactivés), sans le robot, triés par nom affiché (sinon l'identifiant) | `401`, `403` |
+| `DELETE /v1/members/{username}` | admin | `204` (idempotent) | `401`, `403`, `400 invalid_username`, `404 member_not_found`, `409 cannot_remove_self`, `409 cannot_remove_bot` |
+
 `500 internal_error` si MAS ou Synapse est injoignable ou répond de façon inattendue. Le jeton d'invitation voyage dans le corps JSON, jamais dans l'URL, pour ne pas apparaître dans les journaux d'accès.
 
 ### Invitations
@@ -490,6 +495,21 @@ Erreurs : JSON `{"error": "<code>"}`, codes stables en anglais, aucun texte d'in
 | Le jeton Matrix d'un·e admin fuite | Cette personne peut inviter ; c'est le même risque que son compte. |
 | **Le service accueil est compromis** | L'attaquant détient le client admin de MAS : il peut **créer, verrouiller, désactiver des comptes, changer des mots de passe, se donner le statut admin**, donc se connecter comme n'importe qui. Il ne détient aucune clé de chiffrement, mais un mot de passe changé donne accès à la clé du coffre que le séquestre remet à ce compte (§9). C'est pourquoi le service est **séparé du séquestre** : les droits admin de MAS et les clés du séquestre ne vivent pas dans le même processus, la même base ni le même fichier de secrets. |
 | L'API admin de MAS est exposée sur Internet | Elle est protégée par jeton, mais n'a pas à être publique : en production, ne laisser passer que `/oauth2/token` et le reste du site, et filtrer `/api/admin` au reverse proxy (en dev elle est sur le port 8080). |
+
+### Départ d'un membre (issue #14)
+
+« Retirer de l'association » (interface admin « Membres de l'association », confirmation « Cette personne ne pourra plus lire les nouveaux messages. ») appelle `DELETE /v1/members/{username}` :
+
+1. refus si la cible est l'admin lui-même (`cannot_remove_self`) ou le robot (`cannot_remove_bot`) ; `404` si MAS ne connaît pas le compte ;
+2. `POST /api/admin/v1/users/{id}/deactivate` dans MAS : sessions révoquées (l'ancien jeton répond 401, la connexion est refusée), et Synapse fait quitter ses salons au compte ;
+3. l'éventuelle invitation en attente au groupe commun est oubliée ;
+4. l'effacement de l'entrée au séquestre (`DELETE /v1/admin/recovery-key/@nom:serveur`, secret partagé) est **noté en base** (`effacements_sequestre_en_attente`, identifiants seulement) puis tenté tout de suite ; s'il échoue (séquestre arrêté ou mal configuré), il reste noté, est journalisé sans donnée sensible et repris toutes les 30 s avec les invitations au groupe commun. Le retrait réussit quand même : l'ordre MAS puis séquestre garantit qu'on n'efface jamais la clé d'un compte encore actif.
+
+Idempotent : retirer un compte déjà désactivé rappelle `deactivate` (succès) et relance l'effacement, qui répond 204 si l'entrée n'existe plus. Une personne retirée ne peut pas être « réinvitée » avec le même identifiant (compte désactivé, identifiant pris).
+
+**Nouvelles clés de groupe** : à la sortie du membre, le SDK des membres restants invalide la session Megolm du salon ; leur message suivant utilise une nouvelle session, jamais envoyée à l'ancien membre. Prouvé en e2e : `content.session_id` des événements chiffrés du groupe commun change entre le message d'avant et celui d'après le retrait. Limite : l'ancien membre garde les messages et les clés qu'il avait déjà reçus (rien n'est rétroactif).
+
+La liste (`GET /v1/members`) lit les comptes actifs dans MAS (`GET /api/admin/v1/users?filter[status]=active`, paginé par curseur) ; le nom affiché vient du profil Matrix, lu avec le jeton de l'admin qui demande (aucun droit en plus), à défaut l'identifiant. Chaque service ne reçoit que ses propres secrets (`infra/compose.yaml`) : le service accueil voit `accueil_client_secret` et `escrow_admin_secret`, jamais la clé du séquestre (`escrow_key`) ; le séquestre voit `escrow_key` et `escrow_admin_secret`. À reproduire en production.
 
 ### Page « Rejoindre » (client web, issue #76)
 

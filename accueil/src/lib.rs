@@ -12,7 +12,9 @@
 //! - Erreurs : JSON `{"error": "<code stable>"}`, sans texte d'interface.
 
 pub mod bot;
+pub mod escrow;
 pub mod mas;
+pub mod members;
 pub mod store;
 
 use std::{
@@ -34,6 +36,7 @@ use sha2::{Digest, Sha256};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 use bot::Bot;
+use escrow::EscrowClient;
 use mas::{MasClient, MasError};
 use store::{CancelOutcome, Invitation, InvitationStore, ReserveError};
 
@@ -52,6 +55,9 @@ pub struct AppState<S> {
     pub invite_ttl_secs: i64,
     /// Compte robot et groupe commun (`None` : fonction désactivée, utile aux tests)
     pub bot: Option<Bot>,
+    /// Séquestre (effacement des clés au départ d'un membre). `None` : effacements notés en base
+    /// mais non exécutés (tests).
+    pub escrow: Option<EscrowClient>,
 }
 
 /// Erreur d'API : statut HTTP + code stable en anglais.
@@ -478,6 +484,11 @@ pub fn router<S: InvitationStore>(
             post(create_invitation::<S>).get(list_invitations::<S>),
         )
         .route("/v1/bot", get(bot_info::<S>))
+        .route("/v1/members", get(members::list_members::<S>))
+        .route(
+            "/v1/members/{username}",
+            delete(members::remove_member::<S>),
+        )
         .route("/v1/invitations/{id}", delete(cancel_invitation::<S>))
         .route("/v1/invitations/verify", post(verify_invitation::<S>))
         .route("/v1/invitations/redeem", post(redeem_invitation::<S>))

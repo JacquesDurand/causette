@@ -40,6 +40,27 @@ async fn main() -> anyhow::Result<()> {
         .context("clé serveur : base64 invalide")?;
     let cipher = KeyCipher::new(&master_key)?;
 
+    // Route admin (service accueil) : activée seulement si un secret est fourni.
+    let admin_secret = match env::var("ADMIN_SECRET_FILE") {
+        Ok(path) => {
+            let secret = std::fs::read_to_string(&path)
+                .context("lecture du secret admin")?
+                .trim()
+                .as_bytes()
+                .to_vec();
+            anyhow::ensure!(
+                secret.len() >= 32,
+                "secret admin trop court (32 caractères minimum)"
+            );
+            Some(secret)
+        }
+        Err(_) => None,
+    };
+    tracing::info!(
+        enabled = admin_secret.is_some(),
+        "route admin d'effacement des clés"
+    );
+
     let store = PgKeyStore(
         PgPoolOptions::new()
             .max_connections(5)
@@ -53,6 +74,7 @@ async fn main() -> anyhow::Result<()> {
         cipher,
         http: reqwest::Client::new(),
         homeserver,
+        admin_secret,
     });
     tracing::info!(%bind, "service de séquestre démarré");
     let listener = tokio::net::TcpListener::bind(bind).await?;

@@ -57,6 +57,11 @@ describe('index.css', () => {
     expect(css).not.toMatch(/\.(qr|invitations|invite-link)[^{]*\{[^}]*color:\s*var\(--muted\)/)
   })
 
+  it('affiche la liste des membres avec les styles de la liste d’invitations, sans couleur fixe ni --muted', () => {
+    expect(css).toMatch(/\.member-status\s*\{[^}]*\}/)
+    expect(css).not.toMatch(/\.member-status[^{]*\{[^}]*(#[0-9a-f]{3,6}|var\(--muted\))/i)
+  })
+
   it('écrit la ligne « messages d’avant votre arrivée » en couleur de texte (contraste validé), pas en --muted', () => {
     expect(css).toMatch(/\.timeline-note\s*\{[^}]*color:\s*var\(--text\);[^}]*\}/)
   })

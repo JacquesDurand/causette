@@ -38,6 +38,8 @@ async fn spawn_fake_homeserver() -> String {
     format!("http://{addr}")
 }
 
+const ADMIN_SECRET: &str = "secret-admin-de-test-0123456789abcdef";
+
 struct TestApp {
     router: Router,
     state: Arc<AppState<MemoryKeyStore>>,
@@ -49,6 +51,7 @@ async fn app() -> TestApp {
         cipher: KeyCipher::new(&[3u8; 32]).unwrap(),
         http: reqwest::Client::new(),
         homeserver: spawn_fake_homeserver().await,
+        admin_secret: Some(ADMIN_SECRET.as_bytes().to_vec()),
     });
     TestApp {
         router: router(state.clone(), vec![]),
@@ -273,5 +276,150 @@ async fn delete_removes_key() {
     assert_eq!(
         app.call(Method::GET, Some("token-alice"), None).await.0,
         StatusCode::NOT_FOUND
+    );
+}
+
+// --- route admin (service accueil) ---------------------------------------------------------
+
+impl TestApp {
+    async fn admin_delete(&self, user_id: &str, auth: Option<&str>) -> StatusCode {
+        let mut req = Request::builder().method(Method::DELETE).uri(format!(
+            "/v1/admin/recovery-key/{}",
+            user_id.replace('@', "%40").replace(':', "%3A")
+        ));
+        if let Some(a) = auth {
+            req = req.header(header::AUTHORIZATION, a);
+        }
+        self.router
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status()
+    }
+}
+
+#[tokio::test]
+async fn admin_delete_requires_the_shared_secret() {
+    let app = app().await;
+    app.put("token-bob", "kid", &[1u8; 32]).await;
+    let good = format!("Bearer {ADMIN_SECRET}");
+    for auth in [
+        None,
+        Some("Bearer "),
+        Some("Bearer mauvais"),
+        Some("Bearer secret-admin-de-test-0123456789abcdeX"),
+        Some(format!("Bearer {ADMIN_SECRET}x").as_str()),
+        Some("Basic abc"),
+        // le jeton Matrix d'un utilisateur (même admin Matrix) ne vaut pas le secret
+        Some("Bearer token-bob"),
+    ] {
+        assert_eq!(
+            app.admin_delete("@bob:localhost", auth).await,
+            StatusCode::UNAUTHORIZED,
+            "{auth:?}"
+        );
+    }
+    // rien n'a été effacé
+    assert!(
+        app.state
+            .store
+            .get("@bob:localhost")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        app.admin_delete("@bob:localhost", Some(&good)).await,
+        StatusCode::NO_CONTENT
+    );
+    assert!(
+        app.state
+            .store
+            .get("@bob:localhost")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn admin_delete_only_touches_the_given_user_and_is_idempotent() {
+    let app = app().await;
+    app.put("token-alice", "kid-a", &[1u8; 32]).await;
+    app.put("token-bob", "kid-b", &[2u8; 32]).await;
+    let good = format!("Bearer {ADMIN_SECRET}");
+    for _ in 0..2 {
+        assert_eq!(
+            app.admin_delete("@bob:localhost", Some(&good)).await,
+            StatusCode::NO_CONTENT
+        );
+    }
+    // entrée jamais enregistrée : succès aussi
+    assert_eq!(
+        app.admin_delete("@inconnu:localhost", Some(&good)).await,
+        StatusCode::NO_CONTENT
+    );
+    assert!(
+        app.state
+            .store
+            .get("@alice:localhost")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        app.call(Method::GET, Some("token-bob"), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn admin_delete_rejects_malformed_user_id() {
+    let app = app().await;
+    let good = format!("Bearer {ADMIN_SECRET}");
+    assert_eq!(
+        app.admin_delete("bob", Some(&good)).await,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn admin_route_is_disabled_without_a_configured_secret() {
+    let state = Arc::new(AppState {
+        store: MemoryKeyStore::default(),
+        cipher: KeyCipher::new(&[3u8; 32]).unwrap(),
+        http: reqwest::Client::new(),
+        homeserver: spawn_fake_homeserver().await,
+        admin_secret: None,
+    });
+    let app = TestApp {
+        router: router(state.clone(), vec![]),
+        state,
+    };
+    app.put("token-bob", "kid", &[1u8; 32]).await;
+    for auth in [None, Some("Bearer "), Some("Bearer secret")] {
+        assert_eq!(
+            app.admin_delete("@bob:localhost", auth).await,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert!(
+        app.state
+            .store
+            .get("@bob:localhost")
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn admin_secret_does_not_open_user_routes() {
+    let app = app().await;
+    // le secret admin n'est pas un jeton Matrix : whoami le refuse
+    assert_eq!(
+        app.call(Method::GET, Some(ADMIN_SECRET), None).await.0,
+        StatusCode::UNAUTHORIZED
     );
 }

@@ -13,6 +13,10 @@ if [ ! -f "$S/mas-secrets.yaml" ]; then
 fi
 [ -f "$S/synapse_mas_secret" ] || { openssl rand -hex 32 > "$S/synapse_mas_secret"; echo "secret partagé Synapse<->MAS généré"; }
 [ -f "$S/escrow_key" ] || { openssl rand -base64 32 > "$S/escrow_key"; echo "clé du séquestre générée"; }
+# Secret partagé entre le service accueil et le séquestre : authentifie la route admin d'effacement
+# des clés (départ d'un membre, issue #14). Lu par escrow (ADMIN_SECRET_FILE) et par accueil
+# (ESCROW_ADMIN_SECRET_FILE). Idempotent : ne régénère pas un secret existant.
+[ -f "$S/escrow_admin_secret" ] || { openssl rand -hex 32 > "$S/escrow_admin_secret"; echo "secret admin du séquestre généré"; }
 [ -f "$S/registration_shared_secret" ] || openssl rand -hex 32 > "$S/registration_shared_secret"
 # Client OAuth du service accueil (API d'administration de MAS, issue #75).
 # Le secret vit dans accueil_client_secret (lu par accueil) et dans le bloc `clients` ajouté à

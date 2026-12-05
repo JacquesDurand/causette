@@ -13,6 +13,7 @@ use std::{
 use accueil::{
     AppState, INVITE_TTL_SECS,
     bot::{Bot, BotConfig},
+    escrow::EscrowClient,
     mas::MasClient,
     router,
     store::{InvitationStore, MemoryInvitationStore},
@@ -53,6 +54,8 @@ struct FakeHs {
     fail_invites: AtomicBool,
     /// Personnes déjà dans le salon (l'invitation répond 403 « already in the room »)
     members: Mutex<Vec<String>>,
+    /// Noms affichés des profils (`@nom:serveur` -> nom)
+    names: Mutex<HashMap<String, String>>,
 }
 
 impl FakeHs {
@@ -174,6 +177,20 @@ async fn spawn_fake_homeserver(mas: Arc<FakeMas>) -> (String, Arc<FakeHs>) {
         Ok(Json(serde_json::json!({})))
     }
 
+    async fn get_displayname(
+        State(hs): State<Arc<FakeHs>>,
+        headers: HeaderMap,
+        Path(user): Path<String>,
+    ) -> Result<Json<serde_json::Value>, StatusCode> {
+        // profil lu avec un jeton valide (ici : celui d'un admin « token-<nom> »)
+        if headers.get(header::AUTHORIZATION).is_none() {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        let name = hs.names.lock().unwrap().get(&user).cloned();
+        name.map(|n| Json(serde_json::json!({ "displayname": n })))
+            .ok_or(StatusCode::NOT_FOUND)
+    }
+
     let hs = Arc::new(FakeHs {
         mas,
         ..Default::default()
@@ -182,7 +199,7 @@ async fn spawn_fake_homeserver(mas: Arc<FakeMas>) -> (String, Arc<FakeHs>) {
         .route("/_matrix/client/v3/account/whoami", get(whoami))
         .route(
             "/_matrix/client/v3/profile/{user}/displayname",
-            axum::routing::put(set_displayname),
+            axum::routing::put(set_displayname).get(get_displayname),
         )
         .route("/_matrix/client/v3/createRoom", post(create_room))
         .route(
@@ -207,6 +224,7 @@ struct FakeUser {
     admin: bool,
     password: Option<String>,
     active: bool,
+    locked: bool,
 }
 
 /// Faux MAS. Règles : « taken » est déjà pris (409), « badname » est refusé (400),
@@ -225,6 +243,9 @@ struct FakeMas {
     bot_token: Mutex<Option<String>>,
     /// Sessions personnelles : id -> (utilisateur MAS, révoquée ?)
     sessions: Mutex<HashMap<String, (String, bool)>>,
+    list_calls: AtomicUsize,
+    /// Les désactivations échouent (500) tant que c'est vrai
+    fail_deactivate: AtomicBool,
     session_calls: AtomicUsize,
     regenerate_calls: AtomicUsize,
     /// Dernières portées et durée demandées
@@ -269,6 +290,7 @@ async fn spawn_fake_mas() -> (String, Arc<FakeMas>) {
                     admin,
                     password: Some("x".into()),
                     active: true,
+                    locked: false,
                 },
             );
         }
@@ -341,6 +363,7 @@ async fn spawn_fake_mas() -> (String, Arc<FakeMas>) {
             admin: false,
             password: None,
             active: true,
+            locked: false,
         };
         let json = user_json(&name, &u);
         users.insert(name, u);
@@ -382,9 +405,48 @@ async fn spawn_fake_mas() -> (String, Arc<FakeMas>) {
         if !mas.authorized(&headers) {
             return Err(StatusCode::UNAUTHORIZED);
         }
+        if mas.fail_deactivate.load(Ordering::SeqCst) {
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
         let name = find_by_id(&mas, &id).ok_or(StatusCode::NOT_FOUND)?;
         mas.users.lock().unwrap().get_mut(&name).unwrap().active = false;
         Ok(StatusCode::OK)
+    }
+
+    async fn list_users(
+        State(mas): State<Arc<FakeMas>>,
+        headers: HeaderMap,
+        axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
+    ) -> Result<Json<serde_json::Value>, StatusCode> {
+        if !mas.authorized(&headers) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        mas.list_calls.fetch_add(1, Ordering::SeqCst);
+        let active_only = q.get("filter[status]").map(String::as_str) == Some("active");
+        let first: usize = q.get("page[first]").map_or(10, |v| v.parse().unwrap());
+        let after = q.get("page[after]");
+        let mut all: Vec<(String, FakeUser)> = mas
+            .users
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, u)| !active_only || (u.active && !u.locked))
+            .map(|(n, u)| (n.clone(), u.clone()))
+            .collect();
+        all.sort_by(|a, b| a.1.id.cmp(&b.1.id));
+        let data: Vec<_> = all
+            .into_iter()
+            .filter(|(_, u)| after.is_none_or(|a| u.id.as_str() > a.as_str()))
+            .take(first)
+            .map(|(n, u)| {
+                serde_json::json!({ "type": "user", "id": u.id,
+                    "attributes": { "username": n, "admin": u.admin,
+                        "locked_at": u.locked.then_some("2026-01-01T00:00:00Z"),
+                        "deactivated_at": (!u.active).then_some("2026-01-01T00:00:00Z") },
+                    "meta": { "page": { "cursor": u.id } } })
+            })
+            .collect();
+        Ok(Json(serde_json::json!({ "data": data })))
     }
 
     async fn create_session(
@@ -440,15 +502,55 @@ async fn spawn_fake_mas() -> (String, Arc<FakeMas>) {
             post(regenerate),
         )
         .route("/api/admin/v1/users/by-username/{name}", get(by_username))
-        .route("/api/admin/v1/users", post(create_user))
+        .route("/api/admin/v1/users", post(create_user).get(list_users))
         .route("/api/admin/v1/users/{id}/set-password", post(set_password))
         .route("/api/admin/v1/users/{id}/deactivate", post(deactivate))
         .with_state(mas.clone());
     (serve(app).await, mas)
 }
 
+const ESCROW_SECRET: &str = "secret-sequestre-de-test";
+
+/// Faux séquestre : route admin d'effacement, avec le secret partagé.
+#[derive(Default)]
+struct FakeEscrow {
+    deleted: Mutex<Vec<String>>,
+    /// Répond 500 tant que c'est vrai
+    fail: AtomicBool,
+}
+
+async fn spawn_fake_escrow() -> (String, Arc<FakeEscrow>) {
+    async fn delete_key(
+        State(e): State<Arc<FakeEscrow>>,
+        headers: HeaderMap,
+        Path(user_id): Path<String>,
+    ) -> StatusCode {
+        let ok = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            == Some(format!("Bearer {ESCROW_SECRET}").as_str());
+        if !ok {
+            return StatusCode::UNAUTHORIZED;
+        }
+        if e.fail.load(Ordering::SeqCst) {
+            return StatusCode::INTERNAL_SERVER_ERROR;
+        }
+        e.deleted.lock().unwrap().push(user_id);
+        StatusCode::NO_CONTENT
+    }
+    let e = Arc::new(FakeEscrow::default());
+    let app = Router::new()
+        .route(
+            "/v1/admin/recovery-key/{user_id}",
+            axum::routing::delete(delete_key),
+        )
+        .with_state(e.clone());
+    (serve(app).await, e)
+}
+
 struct TestApp {
     router: Router,
+    escrow: Arc<FakeEscrow>,
     state: Arc<AppState<MemoryInvitationStore>>,
     mas: Arc<FakeMas>,
     hs: Arc<FakeHs>,
@@ -474,10 +576,12 @@ async fn app_with_bot() -> TestApp {
 async fn build_app(ttl: i64, bot: Option<Bot>) -> TestApp {
     let (mas_url, mas) = spawn_fake_mas().await;
     let (homeserver, hs) = spawn_fake_homeserver(mas.clone()).await;
+    let (escrow_url, escrow) = spawn_fake_escrow().await;
     let http = reqwest::Client::new();
     let state = Arc::new(AppState {
         store: MemoryInvitationStore::default(),
         mas: MasClient::new(http.clone(), &mas_url, CLIENT_ID, CLIENT_SECRET),
+        escrow: Some(EscrowClient::new(http.clone(), &escrow_url, ESCROW_SECRET)),
         http,
         homeserver,
         invite_ttl_secs: ttl,
@@ -485,6 +589,7 @@ async fn build_app(ttl: i64, bot: Option<Bot>) -> TestApp {
     });
     TestApp {
         router: router(state.clone(), vec![]),
+        escrow,
         state,
         mas,
         hs,
@@ -948,9 +1053,11 @@ async fn wrong_mas_client_secret_is_an_internal_error() {
         homeserver,
         invite_ttl_secs: INVITE_TTL_SECS,
         bot: None,
+        escrow: None,
     });
     let app = TestApp {
         router: router(state.clone(), vec![]),
+        escrow: Arc::new(FakeEscrow::default()),
         state,
         mas,
         hs,
@@ -1176,4 +1283,237 @@ async fn bot_route_exposes_the_robot_id_once_ready() {
     let plain = app_with_ttl(INVITE_TTL_SECS).await;
     let (s, _) = plain.call(Method::GET, "/v1/bot", None, None).await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+// --- membres : liste et départ (#14) ------------------------------------------------------------
+
+impl TestApp {
+    async fn members(&self, token: &str) -> (StatusCode, serde_json::Value) {
+        self.call(Method::GET, "/v1/members", Some(token), None)
+            .await
+    }
+
+    async fn remove(&self, token: &str, username: &str) -> (StatusCode, serde_json::Value) {
+        self.call(
+            Method::DELETE,
+            &format!("/v1/members/{username}"),
+            Some(token),
+            None,
+        )
+        .await
+    }
+}
+
+fn usernames(body: &serde_json::Value) -> Vec<String> {
+    body["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["username"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn member_routes_require_an_admin() {
+    let app = app().await;
+    for token in [None, Some("token-revoked")] {
+        let (s, _) = app.call(Method::GET, "/v1/members", token, None).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        let (s, _) = app
+            .call(Method::DELETE, "/v1/members/member1", token, None)
+            .await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
+    for who in ["token-member1", "token-ghost"] {
+        assert_eq!(app.members(who).await.0, StatusCode::FORBIDDEN, "{who}");
+        let (s, b) = app.remove(who, "taken").await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{who}");
+        assert_eq!(b["error"], "forbidden");
+    }
+    // rien n'a été touché
+    assert!(app.mas.user("taken").unwrap().active);
+    assert!(app.escrow.deleted.lock().unwrap().is_empty());
+    assert!(app.state.store.escrow_erasures().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn list_has_active_members_without_the_bot_nor_inactive_accounts() {
+    let app = app_with_bot().await;
+    app.state
+        .bot
+        .as_ref()
+        .unwrap()
+        .setup(&app.state)
+        .await
+        .unwrap();
+    {
+        let mut users = app.mas.users.lock().unwrap();
+        for (name, active, locked) in [("gone", false, false), ("locked", true, true)] {
+            users.insert(
+                name.into(),
+                FakeUser {
+                    id: format!("01USER{name}"),
+                    admin: false,
+                    password: None,
+                    active,
+                    locked,
+                },
+            );
+        }
+    }
+    app.hs
+        .names
+        .lock()
+        .unwrap()
+        .insert("@member1:localhost".into(), "Marie Dupont".into());
+    let (s, b) = app.members("token-admin1").await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    // robot, désactivé et verrouillé exclus ; tri par nom affiché (sinon identifiant)
+    assert_eq!(usernames(&b), ["admin1", "member1", "taken"]);
+    let admin = &b["members"][0];
+    assert_eq!(admin["user_id"], "@admin1:localhost");
+    assert_eq!(admin["display_name"], "admin1");
+    assert_eq!(admin["admin"], true);
+    let marie = &b["members"][1];
+    assert_eq!(marie["display_name"], "Marie Dupont");
+    assert_eq!(marie["admin"], false);
+}
+
+#[tokio::test]
+async fn list_follows_pagination() {
+    let app = app().await;
+    {
+        let mut users = app.mas.users.lock().unwrap();
+        for i in 0..230 {
+            let name = format!("u{i:03}");
+            users.insert(
+                name.clone(),
+                FakeUser {
+                    id: format!("01USERU{i:03}"),
+                    admin: false,
+                    password: None,
+                    active: true,
+                    locked: false,
+                },
+            );
+        }
+    }
+    let (s, b) = app.members("token-admin1").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(usernames(&b).len(), 233);
+    assert!(app.mas.list_calls.load(Ordering::SeqCst) >= 3);
+}
+
+#[tokio::test]
+async fn removing_a_member_deactivates_and_erases_the_escrow_entry() {
+    let app = app().await;
+    let (s, _) = app.remove("token-admin1", "member1").await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(!app.mas.user("member1").unwrap().active);
+    assert_eq!(
+        *app.escrow.deleted.lock().unwrap(),
+        ["@member1:localhost".to_owned()]
+    );
+    assert!(app.state.store.escrow_erasures().await.unwrap().is_empty());
+    // plus dans la liste
+    let (_, b) = app.members("token-admin1").await;
+    assert!(!usernames(&b).contains(&"member1".to_owned()));
+}
+
+#[tokio::test]
+async fn removing_is_idempotent() {
+    let app = app().await;
+    assert_eq!(
+        app.remove("token-admin1", "member1").await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        app.remove("token-admin1", "member1").await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert!(!app.mas.user("member1").unwrap().active);
+}
+
+#[tokio::test]
+async fn cannot_remove_oneself_the_bot_or_unknown_members() {
+    let app = app_with_bot().await;
+    app.state
+        .bot
+        .as_ref()
+        .unwrap()
+        .setup(&app.state)
+        .await
+        .unwrap();
+    let (s, b) = app.remove("token-admin1", "admin1").await;
+    assert_eq!(
+        (s, b["error"].as_str()),
+        (StatusCode::CONFLICT, Some("cannot_remove_self"))
+    );
+    assert!(app.mas.user("admin1").unwrap().active);
+    let (s, b) = app.remove("token-admin1", "causette").await;
+    assert_eq!(
+        (s, b["error"].as_str()),
+        (StatusCode::CONFLICT, Some("cannot_remove_bot"))
+    );
+    assert!(app.mas.user("causette").unwrap().active);
+    let (s, b) = app.remove("token-admin1", "personne").await;
+    assert_eq!(
+        (s, b["error"].as_str()),
+        (StatusCode::NOT_FOUND, Some("member_not_found"))
+    );
+    let (s, b) = app.remove("token-admin1", "Pas.Valide").await;
+    assert_eq!(
+        (s, b["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_username"))
+    );
+    assert!(app.escrow.deleted.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn failed_deactivation_erases_nothing() {
+    let app = app().await;
+    app.mas.fail_deactivate.store(true, Ordering::SeqCst);
+    let (s, b) = app.remove("token-admin1", "member1").await;
+    assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(b["error"], "internal_error");
+    // le compte est resté actif : sa clé reste, rien n'est noté
+    assert!(app.escrow.deleted.lock().unwrap().is_empty());
+    assert!(app.state.store.escrow_erasures().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn failed_escrow_erasure_is_noted_and_retried() {
+    let app = app().await;
+    app.escrow.fail.store(true, Ordering::SeqCst);
+    // le retrait réussit (compte désactivé), l'effacement est noté
+    let (s, _) = app.remove("token-admin1", "member1").await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(!app.mas.user("member1").unwrap().active);
+    assert_eq!(
+        app.state.store.escrow_erasures().await.unwrap(),
+        ["@member1:localhost"]
+    );
+    // toujours en panne : reste noté
+    accueil::members::flush_erasures(&app.state).await;
+    assert_eq!(app.state.store.escrow_erasures().await.unwrap().len(), 1);
+    // reprise une fois le séquestre revenu
+    app.escrow.fail.store(false, Ordering::SeqCst);
+    accueil::members::flush_erasures(&app.state).await;
+    assert!(app.state.store.escrow_erasures().await.unwrap().is_empty());
+    assert_eq!(
+        *app.escrow.deleted.lock().unwrap(),
+        ["@member1:localhost".to_owned()]
+    );
+}
+
+#[tokio::test]
+async fn removing_forgets_a_pending_common_group_invitation() {
+    let app = app().await;
+    app.state
+        .store
+        .add_group_invite("member1", 0)
+        .await
+        .unwrap();
+    app.remove("token-admin1", "member1").await;
+    assert!(app.state.store.group_invites().await.unwrap().is_empty());
 }
