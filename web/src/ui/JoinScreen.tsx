@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isDeadLink, JoinError, redeemInvitation, verifyInvitation, type JoinErrorCode } from '../accueil/join'
 import { startLogin } from '../matrix/auth'
 import { APP_NAME, getConfig } from '../matrix/config'
+import { organizationDomain } from '../native/organization'
+import { IS_NATIVE } from '../native/platform'
 import { forgetJoinToken, loginHintFor, rememberDisplayName, takeJoinToken } from './joinLink'
 
 if (import.meta.hot) {
@@ -36,6 +38,8 @@ const FIELD_ERRORS: Record<Field, Partial<Record<JoinErrorCode | 'empty', string
 /** Page « Rejoindre » : ouverte depuis le lien d'invitation, elle crée le compte puis enchaîne la connexion. */
 export function JoinScreen() {
   const organization = getConfig().organization
+  // Hameçonnage : le domaine de l'organisation est affiché en toutes lettres, pas seulement son nom.
+  const [domain] = useState(() => organizationDomain(IS_NATIVE))
   const [token] = useState(takeJoinToken) // lu une fois, puis retiré de l'adresse
   const [step, setStep] = useState<Step>(token ? { kind: 'checking' } : { kind: 'dead' })
   const [attempt, setAttempt] = useState(0)
@@ -158,6 +162,11 @@ export function JoinScreen() {
       <h1 id="join-title" className="reset-title" ref={title} tabIndex={-1}>
         {step.kind === 'checking' ? APP_NAME : heading}
       </h1>
+      {step.kind !== 'dead' && (
+        <p className="join-domain">
+          Organisation : <strong>{organization?.name ?? domain}</strong> ({domain})
+        </p>
+      )}
       {step.kind === 'checking' && (
         <>
           <div className="spinner" aria-hidden />
