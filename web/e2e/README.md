@@ -36,6 +36,7 @@ cd ../web && pnpm test:e2e
 
 - Les comptes sont créés à chaque exécution (`mas-cli manage register-user` via `docker compose exec`) :
   chaque test part d'une vraie première connexion. Ils s'accumulent dans la base de dev, sans gêne.
+  Remise à zéro possible avec `docker compose down -v` puis `infra/setup.sh` : **cela efface toutes les données locales**.
 - Pour utiliser le Chromium du système plutôt que celui de Playwright :
   `CHROMIUM_PATH=/usr/bin/chromium pnpm test:e2e`.
 - Autre adresse que `:8081` (par ex. `pnpm dev`) : `E2E_BASE_URL=http://localhost:5173 pnpm test:e2e`.

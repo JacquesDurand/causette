@@ -14,6 +14,7 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
 };
+use futures_util::{StreamExt, stream};
 use reqwest::{StatusCode as HttpStatus, Url};
 use serde::Serialize;
 
@@ -23,6 +24,8 @@ use crate::{
 };
 
 const PROFILE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Appels de profil individuels simultanés au plus (repli, voir `list_members`).
+const PROFILE_CONCURRENCY: usize = 4;
 
 impl AppError {
     pub const CANNOT_REMOVE_SELF: Self = Self::Api(StatusCode::CONFLICT, "cannot_remove_self");
@@ -87,21 +90,51 @@ pub async fn list_members<S: InvitationStore>(
     let bot_name = state.bot.as_ref().map(|b| b.config().username.clone());
 
     let users = state.mas.list_active_users().await.map_err(mas_error)?;
-    let mut members = Vec::with_capacity(users.len());
-    for u in users
+    let mut members: Vec<Member> = users
         .into_iter()
         .filter(|u| Some(&u.username) != bot_name.as_ref())
-    {
-        let user_id = format!("@{}:{server}", u.username);
-        let display_name = display_name(&state, token, &user_id)
-            .await
-            .unwrap_or_else(|| u.username.clone());
-        members.push(Member {
-            user_id,
+        .map(|u| Member {
+            user_id: format!("@{}:{server}", u.username),
+            display_name: String::new(),
             username: u.username,
-            display_name,
             admin: u.admin,
-        });
+        })
+        .collect();
+
+    // Noms : un seul appel au groupe commun (jeton du robot, issue #97) ; le groupe ne sert qu'aux
+    // noms, la liste vient de MAS. Les absents (ou tout le monde si le robot est indisponible) sont
+    // lus un à un avec le jeton de l'admin, quelques-uns à la fois.
+    let mut names = match &state.bot {
+        Some(bot) => bot.joined_display_names(&state).await.unwrap_or_default(),
+        None => Default::default(),
+    };
+    for m in &mut members {
+        if let Some(n) = names.remove(&m.user_id) {
+            m.display_name = n;
+        }
+    }
+    let missing: Vec<usize> = (0..members.len())
+        .filter(|&i| members[i].display_name.is_empty())
+        .collect();
+    let fetched: Vec<(usize, Option<String>)> = stream::iter(missing)
+        .map(|i| {
+            let user_id = members[i].user_id.clone();
+            let state = &state;
+            async move { (i, display_name(state, token, &user_id).await) }
+        })
+        .buffer_unordered(PROFILE_CONCURRENCY)
+        .collect()
+        .await;
+    for (i, name) in fetched {
+        if let Some(n) = name {
+            members[i].display_name = n;
+        }
+    }
+    // Dernier recours : l'identifiant.
+    for m in &mut members {
+        if m.display_name.is_empty() {
+            m.display_name = m.username.clone();
+        }
     }
     members.sort_by_cached_key(|m| (m.display_name.to_lowercase(), m.username.clone()));
     Ok(Json(serde_json::json!({ "members": members })))
