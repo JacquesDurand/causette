@@ -513,9 +513,14 @@ La liste (`GET /v1/members`) lit les comptes actifs dans MAS (`GET /api/admin/v1
 
 ### Page « Rejoindre » (client web, issue #76)
 
-Le lien `https://<domaine>/rejoindre/<org>?t=<jeton>` ouvre une page de Causette (pas de routeur : `App` choisit la page d'après `location.pathname`).
+Format du lien (décision #19, option B1, issue #88) : `https://<domaine-produit>/rejoindre/<domaine-de-l'organisation>#t=<jeton>`. Le jeton est dans le **fragment** : il n'est jamais envoyé au serveur, le domaine produit ne le voit donc pas dans ses journaux. Le lien est composé par `invitationLink` (`web/src/accueil/admin.ts`) :
 
-1. Au chargement, le jeton est lu puis **retiré de l'adresse** (`history.replaceState`) ; il n'est jamais affiché. Il est gardé dans le `sessionStorage` de l'onglet (pas de partage entre onglets, effacé à la fermeture) pour survivre à un rechargement, et effacé dès que le lien est utilisé ou reconnu inutilisable. Le segment `<org>` n'est pas exploité : le nom affiché vient de la configuration.
+- avec `productUrl` dans `config.json` (champ optionnel) : `<productUrl>/rejoindre/<host du client web>#t=<jeton encodé>` (le host garde son port en dev, p. ex. `localhost:8081`) ;
+- sans `productUrl` : `<origine du client web>/rejoindre#t=<jeton encodé>`, lien direct vers le client web.
+
+Le domaine produit (site statique, #89) propose l'appli ou renvoie vers `https://<domaine-de-l'organisation>/rejoindre#t=…`. Le client web ouvre `/rejoindre` (pas de routeur : `App` choisit la page d'après `location.pathname`) ; le segment `<domaine-de-l'organisation>` n'est lu que par le domaine produit et l'appli.
+
+1. Au chargement, le jeton est lu (fragment `#t=` d'abord, puis `?t=` pour les liens envoyés avant #88, à retirer une fois leurs 7 jours de validité écoulés) puis **retiré de l'adresse** (`history.replaceState`) ; il n'est jamais affiché. Les autres paramètres du fragment sont conservés. Un fragment `#t=` n'est pas pris pour un retour de connexion (`isLoginCallback` exige `state` et `code` ou `error`), et un retour de connexion arrive sur `/`, pas sur `/rejoindre`. Le jeton est gardé dans le `sessionStorage` de l'onglet (pas de partage entre onglets, effacé à la fermeture) pour survivre à un rechargement, et effacé dès que le lien est utilisé ou reconnu inutilisable. Le nom affiché vient de la configuration.
 2. `POST /v1/invitations/verify`, puis un formulaire : prénom, identifiant, mot de passe. Lien invalide, utilisé, annulé ou expiré : « Ce lien n'est plus valable… » ; mot de passe trop faible, identifiant pris ou invalide : message sur le champ concerné ; autre erreur : message générique.
 3. `POST /v1/invitations/redeem`, puis la connexion habituelle (`startLogin`) avec `login_hint=mxid:@<identifiant>:<serveur>` : MAS préremplit l'identifiant (vérifié avec MAS 1.30). Le nom du serveur est le domaine de `homeserverUrl` ; s'il diffère du nom du serveur Matrix, MAS ignore l'indication et la personne saisit son identifiant.
 4. L'API de création de compte de MAS ne prend pas de nom affiché : le prénom est mémorisé (`sessionStorage`) et posé par `setDisplayName` au premier démarrage du client, sans écran, uniquement si la session est bien celle du compte créé.
