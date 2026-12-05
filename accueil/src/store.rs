@@ -143,6 +143,18 @@ pub trait InvitationStore: Send + Sync + 'static {
         &self,
         username: &str,
     ) -> impl Future<Output = anyhow::Result<()>> + Send;
+    /// Note qu'il faut effacer l'entrée de cette personne (`@nom:serveur`) au séquestre
+    /// (idempotent).
+    fn add_escrow_erasure(
+        &self,
+        user_id: &str,
+        now: i64,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
+    fn escrow_erasures(&self) -> impl Future<Output = anyhow::Result<Vec<String>>> + Send;
+    fn remove_escrow_erasure(
+        &self,
+        user_id: &str,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
 pub struct PgInvitationStore(pub PgPool);
@@ -368,6 +380,35 @@ impl InvitationStore for PgInvitationStore {
             .await?;
         Ok(())
     }
+
+    async fn add_escrow_erasure(&self, user_id: &str, now: i64) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO effacements_sequestre_en_attente (user_id, created_at) VALUES ($1, $2)
+             ON CONFLICT (user_id) DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(now)
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+
+    async fn escrow_erasures(&self) -> anyhow::Result<Vec<String>> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT user_id FROM effacements_sequestre_en_attente ORDER BY created_at, user_id",
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows.into_iter().map(|r| r.0).collect())
+    }
+
+    async fn remove_escrow_erasure(&self, user_id: &str) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM effacements_sequestre_en_attente WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&self.0)
+            .await?;
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -376,6 +417,7 @@ pub struct MemoryInvitationStore {
     pub robot: Mutex<Option<RobotRecord>>,
     pub group: Mutex<Option<GroupRecord>>,
     pub group_invites: Mutex<Vec<String>>,
+    pub escrow_erasures: Mutex<Vec<String>>,
 }
 
 impl MemoryInvitationStore {
@@ -535,6 +577,26 @@ impl InvitationStore for MemoryInvitationStore {
 
     async fn remove_group_invite(&self, username: &str) -> anyhow::Result<()> {
         self.group_invites.lock().unwrap().retain(|u| u != username);
+        Ok(())
+    }
+
+    async fn add_escrow_erasure(&self, user_id: &str, _now: i64) -> anyhow::Result<()> {
+        let mut all = self.escrow_erasures.lock().unwrap();
+        if !all.iter().any(|u| u == user_id) {
+            all.push(user_id.to_owned());
+        }
+        Ok(())
+    }
+
+    async fn escrow_erasures(&self) -> anyhow::Result<Vec<String>> {
+        Ok(self.escrow_erasures.lock().unwrap().clone())
+    }
+
+    async fn remove_escrow_erasure(&self, user_id: &str) -> anyhow::Result<()> {
+        self.escrow_erasures
+            .lock()
+            .unwrap()
+            .retain(|u| u != user_id);
         Ok(())
     }
 }

@@ -43,6 +43,42 @@ pub struct MasUser {
     pub admin: bool,
 }
 
+/// Compte actif de la liste des membres.
+pub struct MasMember {
+    pub username: String,
+    pub admin: bool,
+}
+
+#[derive(Deserialize)]
+struct UserList {
+    data: Vec<ListedUser>,
+}
+
+#[derive(Deserialize)]
+struct ListedUser {
+    attributes: ListedAttributes,
+    meta: ListedMeta,
+}
+
+#[derive(Deserialize)]
+struct ListedAttributes {
+    username: String,
+    #[serde(default)]
+    admin: bool,
+    locked_at: Option<String>,
+    deactivated_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ListedMeta {
+    page: ListedPage,
+}
+
+#[derive(Deserialize)]
+struct ListedPage {
+    cursor: String,
+}
+
 #[derive(Deserialize)]
 struct UserEnvelope {
     data: UserData,
@@ -193,6 +229,45 @@ impl MasClient {
             id: env.data.id,
             admin: env.data.attributes.admin,
         }))
+    }
+
+    /// Comptes actifs (ni verrouillés ni désactivés), toutes pages confondues.
+    pub async fn list_active_users(&self) -> Result<Vec<MasMember>, MasError> {
+        const PAGE_SIZE: usize = 100;
+        let mut members = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let cursor = after.clone();
+            let resp = self
+                .send(|c, base| {
+                    // Le curseur est un identifiant ULID fourni par MAS : pas d'échappement utile.
+                    let mut url = format!(
+                        "{base}/api/admin/v1/users?filter[status]=active&count=false&page[first]={PAGE_SIZE}"
+                    );
+                    if let Some(a) = &cursor {
+                        url.push_str(&format!("&page[after]={a}"));
+                    }
+                    c.get(url)
+                })
+                .await?;
+            let page: UserList = Self::ok(resp)?.json().await?;
+            let n = page.data.len();
+            after = page.data.last().map(|u| u.meta.page.cursor.clone());
+            members.extend(
+                page.data
+                    .into_iter()
+                    .filter(|u| {
+                        u.attributes.locked_at.is_none() && u.attributes.deactivated_at.is_none()
+                    })
+                    .map(|u| MasMember {
+                        username: u.attributes.username,
+                        admin: u.attributes.admin,
+                    }),
+            );
+            if n < PAGE_SIZE {
+                return Ok(members);
+            }
+        }
     }
 
     /// Crée un compte sans mot de passe et renvoie son identifiant MAS.

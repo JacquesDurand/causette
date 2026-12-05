@@ -182,4 +182,13 @@ async fn pg_store_robot_group_and_pending_group_invites() {
     assert_eq!(pending.iter().filter(|u| **u == name).count(), 1);
     store.remove_group_invite(&name).await.unwrap();
     assert!(!store.group_invites().await.unwrap().contains(&name));
+
+    // effacements au séquestre en attente : idempotent, supprimable
+    let uid = format!("@pg-test-{}:localhost", std::process::id());
+    store.add_escrow_erasure(&uid, 1).await.unwrap();
+    store.add_escrow_erasure(&uid, 2).await.unwrap();
+    let pending = store.escrow_erasures().await.unwrap();
+    assert_eq!(pending.iter().filter(|u| **u == uid).count(), 1);
+    store.remove_escrow_erasure(&uid).await.unwrap();
+    assert!(!store.escrow_erasures().await.unwrap().contains(&uid));
 }

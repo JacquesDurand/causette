@@ -3,6 +3,7 @@ use std::{env, net::SocketAddr, sync::Arc};
 use accueil::{
     AppState, INVITE_TTL_SECS,
     bot::{Bot, BotConfig},
+    escrow::EscrowClient,
     mas::MasClient,
     router,
     store::PgInvitationStore,
@@ -43,6 +44,13 @@ async fn main() -> anyhow::Result<()> {
         .trim()
         .to_owned();
 
+    let escrow_url = required_env("ESCROW_URL")?;
+    let escrow_secret = std::fs::read_to_string(required_env("ESCROW_ADMIN_SECRET_FILE")?)
+        .context("lecture du secret admin du séquestre")?
+        .trim()
+        .to_owned();
+    anyhow::ensure!(!escrow_secret.is_empty(), "secret admin du séquestre vide");
+
     let store = PgInvitationStore(
         PgPoolOptions::new()
             .max_connections(5)
@@ -66,6 +74,7 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(AppState {
         store,
         mas: MasClient::new(http.clone(), &mas_url, &client_id, &client_secret),
+        escrow: Some(EscrowClient::new(http.clone(), &escrow_url, &escrow_secret)),
         http,
         homeserver,
         invite_ttl_secs: INVITE_TTL_SECS,
@@ -80,6 +89,7 @@ async fn main() -> anyhow::Result<()> {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
         loop {
             tick.tick().await;
+            accueil::members::flush_erasures(&background).await;
             if let Some(bot) = &background.bot {
                 bot.maintain(&background).await;
             }
