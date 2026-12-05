@@ -56,6 +56,14 @@ struct FakeHs {
     members: Mutex<Vec<String>>,
     /// Noms affichés des profils (`@nom:serveur` -> nom)
     names: Mutex<HashMap<String, String>>,
+    /// Noms affichés des membres du salon (`joined_members`, #97)
+    joined: Mutex<HashMap<String, String>>,
+    /// `joined_members` répond 500 tant que c'est vrai
+    fail_joined: AtomicBool,
+    /// Les profils répondent 429 tant que c'est vrai
+    profile_429: AtomicBool,
+    joined_calls: AtomicUsize,
+    profile_calls: AtomicUsize,
 }
 
 impl FakeHs {
@@ -182,6 +190,10 @@ async fn spawn_fake_homeserver(mas: Arc<FakeMas>) -> (String, Arc<FakeHs>) {
         headers: HeaderMap,
         Path(user): Path<String>,
     ) -> Result<Json<serde_json::Value>, StatusCode> {
+        hs.profile_calls.fetch_add(1, Ordering::SeqCst);
+        if hs.profile_429.load(Ordering::SeqCst) {
+            return Err(StatusCode::TOO_MANY_REQUESTS);
+        }
         // profil lu avec un jeton valide (ici : celui d'un admin « token-<nom> »)
         if headers.get(header::AUTHORIZATION).is_none() {
             return Err(StatusCode::UNAUTHORIZED);
@@ -189,6 +201,29 @@ async fn spawn_fake_homeserver(mas: Arc<FakeMas>) -> (String, Arc<FakeHs>) {
         let name = hs.names.lock().unwrap().get(&user).cloned();
         name.map(|n| Json(serde_json::json!({ "displayname": n })))
             .ok_or(StatusCode::NOT_FOUND)
+    }
+
+    async fn joined_members(
+        State(hs): State<Arc<FakeHs>>,
+        headers: HeaderMap,
+        Path(room): Path<String>,
+    ) -> Result<Json<serde_json::Value>, StatusCode> {
+        bot_only(&hs, &headers)?;
+        hs.joined_calls.fetch_add(1, Ordering::SeqCst);
+        if hs.fail_joined.load(Ordering::SeqCst) {
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+        if !hs.rooms.lock().unwrap().iter().any(|r| r.id == room) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let joined: serde_json::Map<String, serde_json::Value> = hs
+            .joined
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(u, n)| (u.clone(), serde_json::json!({ "display_name": n })))
+            .collect();
+        Ok(Json(serde_json::json!({ "joined": joined })))
     }
 
     let hs = Arc::new(FakeHs {
@@ -207,6 +242,10 @@ async fn spawn_fake_homeserver(mas: Arc<FakeMas>) -> (String, Arc<FakeHs>) {
             axum::routing::put(rename_room),
         )
         .route("/_matrix/client/v3/rooms/{room}/invite", post(invite))
+        .route(
+            "/_matrix/client/v3/rooms/{room}/joined_members",
+            get(joined_members),
+        )
         .with_state(hs.clone());
     (serve(app).await, hs)
 }
@@ -1377,6 +1416,134 @@ async fn list_has_active_members_without_the_bot_nor_inactive_accounts() {
     let marie = &b["members"][1];
     assert_eq!(marie["display_name"], "Marie Dupont");
     assert_eq!(marie["admin"], false);
+}
+
+/// Application avec robot en place et trois comptes actifs de plus (`m1`, `m2`, `m3`).
+async fn app_for_names() -> TestApp {
+    let app = app_with_bot().await;
+    app.bot().setup(&app.state).await.unwrap();
+    let mut users = app.mas.users.lock().unwrap();
+    for name in ["m1", "m2", "m3"] {
+        users.insert(
+            name.into(),
+            FakeUser {
+                id: format!("01USER{name}"),
+                admin: false,
+                password: None,
+                active: true,
+                locked: false,
+            },
+        );
+    }
+    drop(users);
+    app
+}
+
+fn display_names(body: &serde_json::Value) -> Vec<(String, String)> {
+    body["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["username"].as_str().unwrap().to_owned(),
+                m["display_name"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn list_takes_names_from_the_common_group_without_any_profile_call() {
+    let app = app_for_names().await;
+    {
+        let mut joined = app.hs.joined.lock().unwrap();
+        for (u, n) in [
+            ("admin1", "  Alice  "),
+            ("member1", "Bob"),
+            ("taken", "Carole"),
+            ("m1", "Denis"),
+            ("m2", "Eve"),
+            ("m3", "Fred"),
+            ("causette", "Causette"),
+        ] {
+            joined.insert(format!("@{u}:localhost"), n.into());
+        }
+    }
+    let (s, b) = app.members("token-admin1").await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(app.hs.joined_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(app.hs.profile_calls.load(Ordering::SeqCst), 0);
+    let names: Vec<_> = display_names(&b).into_iter().map(|(_, n)| n).collect();
+    assert_eq!(names, ["Alice", "Bob", "Carole", "Denis", "Eve", "Fred"]);
+}
+
+#[tokio::test]
+async fn list_asks_the_profile_only_of_members_absent_from_the_group() {
+    let app = app_for_names().await;
+    {
+        let mut joined = app.hs.joined.lock().unwrap();
+        for (u, n) in [
+            ("admin1", "Alice"),
+            ("member1", "Bob"),
+            ("taken", "Carole"),
+            ("m1", "Denis"),
+            ("m2", "Eve"),
+            ("m3", "   "),
+        ] {
+            joined.insert(format!("@{u}:localhost"), n.into());
+        }
+    }
+    app.hs
+        .names
+        .lock()
+        .unwrap()
+        .insert("@m3:localhost".into(), "Zoé".into());
+    let (s, b) = app.members("token-admin1").await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(app.hs.joined_calls.load(Ordering::SeqCst), 1);
+    // m3 : nom vide dans le groupe, donc un seul appel de profil
+    assert_eq!(app.hs.profile_calls.load(Ordering::SeqCst), 1);
+    assert!(display_names(&b).contains(&("m3".into(), "Zoé".into())));
+}
+
+#[tokio::test]
+async fn list_falls_back_to_individual_profiles_when_the_group_call_fails() {
+    let app = app_for_names().await;
+    app.hs.fail_joined.store(true, Ordering::SeqCst);
+    {
+        let mut names = app.hs.names.lock().unwrap();
+        names.insert("@member1:localhost".into(), "Marie Dupont".into());
+        names.insert("@m2:localhost".into(), "Eve".into());
+    }
+    let (s, b) = app.members("token-admin1").await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(app.hs.joined_calls.load(Ordering::SeqCst), 1);
+    // 6 comptes actifs hors robot : un appel de profil chacun
+    assert_eq!(app.hs.profile_calls.load(Ordering::SeqCst), 6);
+    let got = display_names(&b);
+    assert!(got.contains(&("member1".into(), "Marie Dupont".into())));
+    assert!(got.contains(&("m2".into(), "Eve".into())));
+    assert!(got.contains(&("m1".into(), "m1".into())));
+}
+
+#[tokio::test]
+async fn list_falls_back_to_the_username_when_profiles_are_rate_limited() {
+    let app = app_for_names().await;
+    app.hs.profile_429.store(true, Ordering::SeqCst);
+    app.hs
+        .joined
+        .lock()
+        .unwrap()
+        .insert("@admin1:localhost".into(), "Alice".into());
+    let (s, b) = app.members("token-admin1").await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(app.hs.profile_calls.load(Ordering::SeqCst), 5);
+    let got = display_names(&b);
+    assert!(got.contains(&("admin1".into(), "Alice".into())));
+    for u in ["member1", "taken", "m1", "m2", "m3"] {
+        assert!(got.contains(&(u.into(), u.into())), "{u}");
+    }
 }
 
 #[tokio::test]

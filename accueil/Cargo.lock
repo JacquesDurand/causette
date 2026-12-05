@@ -9,6 +9,7 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
+ "futures-util",
  "http-body-util",
  "rand",
  "reqwest",
