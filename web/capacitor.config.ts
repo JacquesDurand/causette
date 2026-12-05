@@ -11,6 +11,8 @@ const config: CapacitorConfig = {
   appName: 'Causette',
   webDir: 'dist-android',
   server: { androidScheme: 'https' },
+  // Pas de journal des échanges avec les plugins : les liens d'invitation et de retour portent des jetons.
+  loggingBehavior: 'none',
 }
 
 export default config

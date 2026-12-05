@@ -51,8 +51,12 @@ function listenForLinks(): void {
       if (result.kind === 'ignored') return
       void Browser.close().catch(() => {}) // iOS : ferme la feuille Safari ; sans effet sur Android
       if (result.kind === 'notice') sessionStorage.setItem(NOTICE_KEY, JSON.stringify(result.notice))
-      window.location.replace(result.kind === 'navigate' ? result.url : '/')
-      window.location.reload()
+      const target = result.kind === 'navigate' ? result.url : '/'
+      const samePage = new URL(target, window.location.href).pathname === window.location.pathname
+      window.location.replace(target)
+      // Même page, seul le fragment change : pas de rechargement automatique, on le force. Sinon la navigation
+      // charge déjà la page (un reload() immédiat l'annulerait).
+      if (samePage) window.location.reload()
     })()
   })
 }

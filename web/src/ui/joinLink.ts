@@ -1,8 +1,12 @@
 // Lien d'invitation `/rejoindre#t=<jeton>` (ou `?t=` des anciens liens) : lecture du jeton et mémorisation du prénom.
 import { getConfig } from '../matrix/config'
+import { IS_NATIVE } from '../native/platform'
 
 const TOKEN_KEY ='causette.joinToken'
 const NAME_KEY = 'causette.pendingDisplayName'
+
+// Natif : Android peut arrêter le processus pendant la connexion dans le navigateur, le prénom doit y survivre.
+const nameStore = () => (IS_NATIVE ? localStorage : sessionStorage)
 
 /** Vrai si l'adresse courante est une page « Rejoindre ». */
 export function isJoinPath(pathname = window.location.pathname): boolean {
@@ -66,7 +70,7 @@ export function forgetJoinToken(): void {
 /** Prénom saisi à l'inscription, à appliquer au compte après la première connexion. */
 export function rememberDisplayName(username: string, displayName: string): void {
   try {
-    sessionStorage.setItem(NAME_KEY, JSON.stringify({ username, displayName }))
+    nameStore().setItem(NAME_KEY, JSON.stringify({ username, displayName }))
   } catch {
     // le nom affiché restera l'identifiant
   }
@@ -84,7 +88,7 @@ interface NameClient {
 export async function applyPendingDisplayName(client: NameClient): Promise<void> {
   let raw: string | null = null
   try {
-    raw = sessionStorage.getItem(NAME_KEY)
+    raw = nameStore().getItem(NAME_KEY)
   } catch {
     return
   }
@@ -93,12 +97,12 @@ export async function applyPendingDisplayName(client: NameClient): Promise<void>
   try {
     pending = JSON.parse(raw)
   } catch {
-    sessionStorage.removeItem(NAME_KEY)
+    nameStore().removeItem(NAME_KEY)
     return
   }
   const localpart = client.getUserId()?.replace(/^@/, '').split(':')[0]
   if (!localpart || localpart !== pending.username) return
-  sessionStorage.removeItem(NAME_KEY)
+  nameStore().removeItem(NAME_KEY)
   if (typeof pending.displayName !== 'string' || !pending.displayName) return
   try {
     await client.setDisplayName(pending.displayName)
