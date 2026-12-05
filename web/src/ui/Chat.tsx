@@ -4,6 +4,7 @@ import { checkIsAdmin } from '../accueil/admin'
 import { acceptBotInvites, fetchBotUserId } from '../accueil/commonGroup'
 import { getConfig } from '../matrix/config'
 import { AssociationInviteDialog } from './AssociationInviteDialog'
+import { AssociationMembersDialog } from './AssociationMembersDialog'
 import { arrivalTs, visibleMessages } from './timeline'
 import { CreateGroupDialog } from './CreateGroupDialog'
 import { InviteMemberDialog } from './InviteMemberDialog'
@@ -29,6 +30,7 @@ export function Chat({ client, onLogout }: Props) {
   const [inviteNotices, setInviteNotices] = useState<Record<string, string>>({})
   const [isAdmin, setIsAdmin] = useState(false)
   const [invitingToAssociation, setInvitingToAssociation] = useState(false)
+  const [managingMembers, setManagingMembers] = useState(false)
   const organization = getConfig().organization
 
   // Pas de route « suis-je admin ? » : le service accueil répond 200 aux admins, 403 aux autres.
@@ -117,6 +119,15 @@ export function Chat({ client, onLogout }: Props) {
               open={invitingToAssociation}
               onClose={() => setInvitingToAssociation(false)}
               getToken={() => client.getAccessToken()}
+            />
+            <button className="secondary" onClick={() => setManagingMembers(true)}>
+              Membres de l’association
+            </button>
+            <AssociationMembersDialog
+              open={managingMembers}
+              onClose={() => setManagingMembers(false)}
+              getToken={() => client.getAccessToken()}
+              selfUserId={client.getUserId()}
             />
           </>
         )}

@@ -18,6 +18,15 @@ export interface CreatedInvitation {
   expiresAt: number
 }
 
+export interface Member {
+  /** Identifiant Matrix complet (`@nom:serveur`). */
+  userId: string
+  username: string
+  /** Nom affiché ; à défaut, l'identifiant. */
+  displayName: string
+  admin: boolean
+}
+
 /** Erreur du service : `status` est le statut HTTP, 0 si le service est injoignable. */
 export class AccueilError extends Error {
   status: number
@@ -67,6 +76,28 @@ export async function createInvitation(token: string): Promise<CreatedInvitation
 
 export async function cancelInvitation(token: string, id: string): Promise<void> {
   await call(`/v1/invitations/${encodeURIComponent(id)}`, token, { method: 'DELETE' })
+}
+
+/** Membres actifs de l'organisation (sans le robot), par ordre alphabétique. Admins seulement (403 sinon). */
+export async function listMembers(token: string): Promise<Member[]> {
+  const response = await call('/v1/members', token)
+  const body = (await response.json()) as {
+    members: { user_id: string; username: string; display_name: string; admin: boolean }[]
+  }
+  return body.members.map((m) => ({
+    userId: m.user_id,
+    username: m.username,
+    displayName: m.display_name,
+    admin: m.admin,
+  }))
+}
+
+/**
+ * Retire une personne de l'association : sessions coupées, compte désactivé, clé de récupération effacée.
+ * Idempotent côté service. Erreurs : 409 `cannot_remove_self` / `cannot_remove_bot`, 404 `member_not_found`.
+ */
+export async function removeMember(token: string, username: string): Promise<void> {
+  await call(`/v1/members/${encodeURIComponent(username)}`, token, { method: 'DELETE' })
 }
 
 /**

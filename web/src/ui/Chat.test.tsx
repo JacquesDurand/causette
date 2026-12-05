@@ -287,6 +287,7 @@ describe('Chat : invitations à l’association (admin)', () => {
     mockAccueil({ status: 403 })
     await renderChat(fakeClient('tok'))
     expect(container.textContent).not.toContain('Inviter dans l’association')
+    expect(container.textContent).not.toContain('Membres de l’association')
   })
 
   it('n’affiche pas l’entrée si le service est injoignable', async () => {
@@ -299,6 +300,7 @@ describe('Chat : invitations à l’association (admin)', () => {
     const { spy } = mockAccueil()
     await renderChat(fakeClient('tok'))
     expect(button('Inviter dans l’association')).toBeTruthy()
+    expect(button('Membres de l’association')).toBeTruthy()
     expect(spy).toHaveBeenCalledTimes(1)
     expect((spy.mock.calls[0][1]!.headers as Record<string, string>).Authorization).toBe('Bearer tok')
   })

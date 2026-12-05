@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AccueilError, cancelInvitation, checkIsAdmin, createInvitation, invitationLink, listInvitations, organizationSlug } from './admin'
+import {
+  AccueilError,
+  cancelInvitation,
+  checkIsAdmin,
+  createInvitation,
+  invitationLink,
+  listInvitations,
+  listMembers,
+  organizationSlug,
+  removeMember,
+} from './admin'
 
 function mockFetch(status: number, body?: unknown) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
@@ -36,6 +46,29 @@ describe('accueil/admin', () => {
     await cancelInvitation('tok', 'a/b')
     expect(spy.mock.calls[0][0]).toBe('http://localhost:8091/v1/invitations/a%2Fb')
     expect(spy.mock.calls[0][1]!.method).toBe('DELETE')
+  })
+
+  it('liste les membres avec le jeton Matrix', async () => {
+    const spy = mockFetch(200, {
+      members: [{ user_id: '@marie:t', username: 'marie', display_name: 'Marie Dupont', admin: true }],
+    })
+    expect(await listMembers('tok')).toEqual([
+      { userId: '@marie:t', username: 'marie', displayName: 'Marie Dupont', admin: true },
+    ])
+    expect(spy.mock.calls[0][0]).toBe('http://localhost:8091/v1/members')
+    expect((spy.mock.calls[0][1]!.headers as Record<string, string>).Authorization).toBe('Bearer tok')
+  })
+
+  it('retire un membre (DELETE, identifiant encodé)', async () => {
+    const spy = mockFetch(204)
+    await removeMember('tok', 'a/b')
+    expect(spy.mock.calls[0][0]).toBe('http://localhost:8091/v1/members/a%2Fb')
+    expect(spy.mock.calls[0][1]!.method).toBe('DELETE')
+  })
+
+  it('expose le code d’erreur d’un retrait refusé', async () => {
+    mockFetch(409, { error: 'cannot_remove_self' })
+    await expect(removeMember('tok', 'moi')).rejects.toMatchObject({ status: 409, code: 'cannot_remove_self' })
   })
 
   it('expose le statut et le code d’erreur du service', async () => {
