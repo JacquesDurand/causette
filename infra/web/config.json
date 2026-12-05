@@ -2,5 +2,6 @@
   "homeserverUrl": "http://localhost:8008",
   "escrowUrl": "http://localhost:8090",
   "accueilUrl": "http://localhost:8091",
-  "productUrl": "http://localhost:8082"
+  "productUrl": "http://localhost:8082",
+  "organization": { "name": "Association de démonstration" }
 }
