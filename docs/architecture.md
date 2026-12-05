@@ -489,3 +489,23 @@ Erreurs : JSON `{"error": "<code>"}`, codes stables en anglais, aucun texte d'in
 | Le jeton Matrix d'un·e admin fuite | Cette personne peut inviter ; c'est le même risque que son compte. |
 | **Le service accueil est compromis** | L'attaquant détient le client admin de MAS : il peut **créer, verrouiller, désactiver des comptes, changer des mots de passe, se donner le statut admin**, donc se connecter comme n'importe qui. Il ne détient aucune clé de chiffrement, mais un mot de passe changé donne accès à la clé du coffre que le séquestre remet à ce compte (§9). C'est pourquoi le service est **séparé du séquestre** : les droits admin de MAS et les clés du séquestre ne vivent pas dans le même processus, la même base ni le même fichier de secrets. |
 | L'API admin de MAS est exposée sur Internet | Elle est protégée par jeton, mais n'a pas à être publique : en production, ne laisser passer que `/oauth2/token` et le reste du site, et filtrer `/api/admin` au reverse proxy (en dev elle est sur le port 8080). |
+
+### Page « Rejoindre » (client web, issue #76)
+
+Le lien `https://<domaine>/rejoindre/<org>?t=<jeton>` ouvre une page de Causette (pas de routeur : `App` choisit la page d'après `location.pathname`).
+
+1. Au chargement, le jeton est lu puis **retiré de l'adresse** (`history.replaceState`) ; il n'est jamais affiché. Il est gardé dans le `sessionStorage` de l'onglet (pas de partage entre onglets, effacé à la fermeture) pour survivre à un rechargement, et effacé dès que le lien est utilisé ou reconnu inutilisable. Le segment `<org>` n'est pas exploité : le nom affiché vient de la configuration.
+2. `POST /v1/invitations/verify`, puis un formulaire : prénom, identifiant, mot de passe. Lien invalide, utilisé, annulé ou expiré : « Ce lien n'est plus valable… » ; mot de passe trop faible, identifiant pris ou invalide : message sur le champ concerné ; autre erreur : message générique.
+3. `POST /v1/invitations/redeem`, puis la connexion habituelle (`startLogin`) avec `login_hint=mxid:@<identifiant>:<serveur>` : MAS préremplit l'identifiant (vérifié avec MAS 1.30). Le nom du serveur est le domaine de `homeserverUrl` ; s'il diffère du nom du serveur Matrix, MAS ignore l'indication et la personne saisit son identifiant.
+4. L'API de création de compte de MAS ne prend pas de nom affiché : le prénom est mémorisé (`sessionStorage`) et posé par `setDisplayName` au premier démarrage du client, sans écran, uniquement si la session est bien celle du compte créé.
+
+### Couper l'inscription libre en production
+
+L'issue #13 réserve l'entrée à l'invitation. Dans la configuration de MAS de production (`infra/mas/config.yaml` sert de modèle pour le dev) :
+
+```yaml
+account:
+  password_registration_enabled: false
+```
+
+Les comptes ne se créent plus que par le service accueil (API admin) ou `mas-cli manage register-user`. Le bouton « Créer un compte » de la page d'accueil de Causette passe par l'inscription de MAS : il ne fonctionne plus une fois le réglage coupé. En dev, le réglage reste à `true` : les tests de bout en bout créent leurs comptes avec `mas-cli`, et le dev garde l'inscription libre. La connexion enchaînée après « Rejoindre » n'est pas touchée (c'est une connexion, pas une inscription).
