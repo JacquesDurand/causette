@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { createInvitationLink, expectNoCryptoJargon, invitationToken, login, promoteAdmin, registerUser } from './helpers'
+import { HOMESERVER_URL, SERVER_NAME, createInvitationLink, expectNoCryptoJargon, invitationToken, login, promoteAdmin, registerUser } from './helpers'
 
 // Issue #76 : un·e admin crée une invitation ; une nouvelle personne ouvre le lien, choisit son mot de passe
 // et arrive dans l'appli sans écran technique. Un lien déjà utilisé affiche le message prévu.
@@ -54,7 +54,7 @@ test('1. un·e admin crée une invitation, la personne invitée arrive dans l’
   // Le prénom saisi devient le nom affiché (posé après la première connexion, sans écran)
   await expect
     .poll(async () => {
-      const res = await guest.request.get(`http://localhost:8008/_matrix/client/v3/profile/%40${username}%3Alocalhost`)
+      const res = await guest.request.get(`${HOMESERVER_URL}/_matrix/client/v3/profile/%40${username}%3A${SERVER_NAME}`)
       return ((await res.json()) as { displayname?: string }).displayname
     })
     .toBe('Camille')

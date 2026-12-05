@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { ACCUEIL_URL, createInvitationLink, expectNoCryptoJargon, login, promoteAdmin, registerUser } from './helpers'
+import { ACCUEIL_URL, COMPOSE_ARGS, HOMESERVER_URL, SERVER_NAME, createInvitationLink, expectNoCryptoJargon, login, promoteAdmin, registerUser } from './helpers'
 
 // Issue #14 : un admin retire un membre de l'association. Sa session est coupée, il ne peut plus se
 // connecter, il n'est plus dans le groupe commun, son entrée au séquestre est effacée, et les messages
@@ -9,7 +9,7 @@ import { ACCUEIL_URL, createInvitationLink, expectNoCryptoJargon, login, promote
 test.describe.configure({ mode: 'serial' })
 
 const INFRA_DIR = fileURLToPath(new URL('../../infra', import.meta.url))
-const HOMESERVER = 'http://localhost:8008'
+const HOMESERVER = HOMESERVER_URL
 const GROUP_NAME = /Toute l['’]association/
 
 const suffix = Date.now().toString(36)
@@ -18,11 +18,11 @@ const adminName = `Alix ${suffix}`
 const memberName = `Bernard ${suffix}`
 const adminLogin = `depart-admin-${suffix}`
 const memberLogin = `depart-membre-${suffix}`
-const memberMxid = `@${memberLogin}:localhost`
+const memberMxid = `@${memberLogin}:${SERVER_NAME}`
 
 /** Requête SQL à une base de la stack (valeurs fournies par le test, jamais de clé). */
 function psql(db: string, sql: string): string {
-  return execFileSync('docker', ['compose', 'exec', '-T', 'postgres', 'psql', '-U', 'causette', '-d', db, '-tAc', sql], {
+  return execFileSync('docker', ['compose', ...COMPOSE_ARGS, 'exec', '-T', 'postgres', 'psql', '-U', 'causette', '-d', db, '-tAc', sql], {
     cwd: INFRA_DIR,
     stdio: 'pipe',
   })
@@ -107,7 +107,7 @@ test('1. un admin et un membre sont dans le groupe commun et s’écrivent', asy
   await bootContext.close()
 
   // Le service lit le statut admin dans MAS à chaque appel ; la page le revérifie au chargement.
-  promoteAdmin({ login: adminLogin, password, displayName: adminName, mxid: `@${adminLogin}:localhost` })
+  promoteAdmin({ login: adminLogin, password, displayName: adminName, mxid: `@${adminLogin}:${SERVER_NAME}` })
   await adminPage.reload()
   await expect(adminPage.getByRole('button', { name: 'Membres de l’association' })).toBeVisible({ timeout: 60_000 })
 
@@ -133,7 +133,7 @@ test('1. un admin et un membre sont dans le groupe commun et s’écrivent', asy
   expect(psql('escrow', `SELECT count(*) FROM recovery_keys WHERE user_id = '${memberMxid}'`)).toBe('1')
   expect(await joinedMembers(adminPage, roomId)).toContain(memberMxid)
 
-  const sessions = await megolmSessions(adminPage, roomId, `@${adminLogin}:localhost`)
+  const sessions = await megolmSessions(adminPage, roomId, `@${adminLogin}:${SERVER_NAME}`)
   expect(sessions.length).toBeGreaterThan(0)
   sessionBefore = sessions[0]
 })
@@ -190,13 +190,13 @@ test('4. la session du membre est coupée et il ne peut plus se connecter', asyn
   // MAS refuse la connexion d'un compte désactivé (« Compte supprimé »)
   await expect(page.getByRole('heading', { name: 'Compte supprimé' })).toBeVisible()
   // toujours sur la page de MAS, jamais revenu dans l'appli
-  expect(new URL(page.url()).port).toBe('8080')
+  expect(new URL(page.url()).port).toBe(process.env.E2E_MAS_PORT ?? '8080')
   await context.close()
 })
 
 test('5. il n’est plus dans le groupe commun et son entrée au séquestre est effacée', async () => {
   await expect.poll(() => joinedMembers(adminPage, roomId), { timeout: 30_000 }).not.toContain(memberMxid)
-  expect(await joinedMembers(adminPage, roomId)).toContain(`@${adminLogin}:localhost`)
+  expect(await joinedMembers(adminPage, roomId)).toContain(`@${adminLogin}:${SERVER_NAME}`)
   expect(psql('escrow', `SELECT count(*) FROM recovery_keys WHERE user_id = '${memberMxid}'`)).toBe('0')
   // rien ne reste en attente dans le service accueil
   expect(psql('accueil', 'SELECT count(*) FROM effacements_sequestre_en_attente')).toBe('0')
@@ -208,9 +208,9 @@ test('6. le message suivant du groupe utilise de nouvelles clés (nouvelle sessi
   await writeMessage(adminPage, `message-admin-apres-${suffix}`)
   // Le message est parti chez le serveur quand il apparaît dans l'historique du salon.
   await expect
-    .poll(async () => (await megolmSessions(adminPage, roomId, `@${adminLogin}:localhost`)).length, { timeout: 30_000 })
+    .poll(async () => (await megolmSessions(adminPage, roomId, `@${adminLogin}:${SERVER_NAME}`)).length, { timeout: 30_000 })
     .toBeGreaterThan(1)
-  const sessions = await megolmSessions(adminPage, roomId, `@${adminLogin}:localhost`)
+  const sessions = await megolmSessions(adminPage, roomId, `@${adminLogin}:${SERVER_NAME}`)
   // Le plus récent (envoyé après le départ) n'est pas dans une session que le membre a reçue
   expect(sessions[0]).not.toBe(sessionBefore)
   expect(sessions.slice(1)).toContain(sessionBefore)

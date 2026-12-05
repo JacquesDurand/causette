@@ -1,0 +1,83 @@
+# Config MAS de la DÉMO (issue #91), rendue par `./demo.sh setup` dans .state/config/mas.yaml.
+# Les secrets (clés, client accueil) sont dans .state/secrets/mas-secrets.yaml, fusionné au lancement.
+http:
+  public_base: https://auth.${DOMAIN}${PUBLIC_SUFFIX}/
+  issuer: https://auth.${DOMAIN}${PUBLIC_SUFFIX}/
+  # Caddy est le seul proxy : MAS ne lit X-Forwarded-For que s'il vient du réseau Docker de la démo,
+  # pour que la limite par adresse IP s'applique à la vraie adresse des personnes (issue #68).
+  trusted_proxies:
+    - ${DEMO_SUBNET}
+  listeners:
+    - name: web
+      resources:
+        - name: discovery
+        - name: human
+        - name: oauth
+        - name: compat
+        - name: graphql
+        # API d'administration, appelée par le service accueil sur le réseau interne (http://mas:8080).
+        # Caddy ne route pas /api/* : elle n'est jamais joignable depuis Internet.
+        - name: adminapi
+        - name: assets
+      binds:
+        - address: "[::]:8080"
+    - name: internal
+      resources:
+        - name: health
+      binds:
+        - address: "[::]:8081"
+
+database:
+  uri: postgresql://causette:${DB_PASSWORD}@postgres/mas
+
+matrix:
+  kind: synapse
+  homeserver: matrix.${DOMAIN}
+  endpoint: http://synapse:8008/
+  secret_file: /secrets/synapse_mas_secret
+
+passwords:
+  enabled: true
+  schemes:
+    - version: 1
+      algorithm: argon2id
+  minimum_complexity: 3
+
+# Limites de connexion de production (issue #68, valeurs du mainteneur) :
+#  - par adresse IP : 30 tentatives d'affilée, puis une toutes les 2 s (une réunion dans un même local
+#    passe derrière une seule adresse publique) ;
+#  - par compte : 10 tentatives, puis une par minute (protège chaque compte contre les essais en série).
+rate_limiting:
+  login:
+    per_ip:
+      burst: 30
+      per_second: 0.5
+    per_account:
+      burst: 10
+      per_second: 0.016666667
+
+account:
+  # Inscription libre coupée : on entre par invitation (service accueil) ou `mas-cli manage register-user`.
+  password_registration_enabled: false
+  password_registration_email_required: false
+  password_recovery_enabled: false
+
+email:
+  from: '"Causette" <noreply@${DOMAIN}>'
+  reply_to: '"Causette" <noreply@${DOMAIN}>'
+  transport: blackhole
+
+policy:
+  data:
+    # Pas de client_registration.allow_insecure_uris ni allow_host_mismatch : les redirections
+    # sont en https et sur le domaine du client_uri (client web, ou domaine produit pour l'appli).
+    admin_clients:
+      - 01KT7ACC3E1DEM0000000000AB
+
+# Session MAS du navigateur courte (issue #7), comme en dev.
+experimental:
+  inactive_session_expiration:
+    ttl: 300
+    expire_user_sessions: true
+    expire_oauth_sessions: false
+    expire_compat_sessions: false
