@@ -10,7 +10,7 @@
 //! - Toutes les opérations sont sérialisées par un verrou : `regenerate` invalide l'ancien jeton, deux
 //!   renouvellements simultanés se marcheraient dessus.
 
-use std::{sync::RwLock, time::Duration};
+use std::{collections::HashMap, sync::RwLock, time::Duration};
 
 use anyhow::{Context, bail};
 use reqwest::{Method, StatusCode, Url};
@@ -121,6 +121,48 @@ impl Bot {
 
     fn scope() -> String {
         format!("urn:matrix:client:api:* urn:matrix:client:device:{DEVICE_ID}")
+    }
+
+    /// Noms affichés des membres du groupe commun (`@nom:serveur` -> nom), en un seul appel
+    /// `joined_members` avec le jeton du robot (renouvelé sur 401 comme pour les autres appels).
+    /// `None` si le robot ou le groupe ne sont pas prêts, ou si l'appel échoue : l'appelant se replie
+    /// alors sur les profils individuels. Les noms vides sont ignorés.
+    pub async fn joined_display_names<S: InvitationStore>(
+        &self,
+        state: &AppState<S>,
+    ) -> Option<HashMap<String, String>> {
+        let mut session = self.session.lock().await;
+        let room_id = session.room_id.clone()?;
+        let reply = match self
+            .call(
+                &mut session,
+                state,
+                Method::GET,
+                &["rooms", &room_id, "joined_members"],
+                None,
+            )
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!("lecture des membres du groupe commun impossible : {e:#}");
+                return None;
+            }
+        };
+        let body = reply
+            .require_ok("membres du groupe commun")
+            .inspect_err(|e| tracing::warn!("{e:#}"))
+            .ok()?;
+        let joined = body["joined"].as_object()?;
+        Some(
+            joined
+                .iter()
+                .filter_map(|(user_id, m)| {
+                    let name = m["display_name"].as_str()?.trim();
+                    (!name.is_empty()).then(|| (user_id.clone(), name.to_owned()))
+                })
+                .collect(),
+        )
     }
 
     /// Crée le compte robot, sa session, son nom affiché, puis le groupe commun (ou le renomme).
