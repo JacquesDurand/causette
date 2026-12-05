@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "cap:sync": "vite build --outDir dist-android && cp capacitor/config.dev.json dist-android/config.json && cap sync android",
+    "cap:sync": "VITE_PRODUCT_URL=${CAUSETTE_PRODUCT_URL:-http://localhost:8082} vite build --mode android --outDir dist-android && cap sync android",
     "android:build": "pnpm cap:sync && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {

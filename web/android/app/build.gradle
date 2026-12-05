@@ -7,14 +7,32 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// Domaine produit : réglage au build (CAUSETTE_PRODUCT_URL, le même que pour `pnpm cap:sync`).
+// https://causette.example (production) ou http://localhost:8082 (dev, par défaut).
+def productUri = new URI(System.getenv('CAUSETTE_PRODUCT_URL') ?: 'http://localhost:8082')
+def productHost = productUri.host
+if (!(productUri.scheme in ['http', 'https']) || !productHost || !(productUri.path in [null, '', '/'])) {
+    throw new GradleException("CAUSETTE_PRODUCT_URL invalide : ${productUri} (attendu : https://domaine ou http://localhost:port)")
+}
+if (productUri.scheme == 'http' && productHost != 'localhost') {
+    throw new GradleException('CAUSETTE_PRODUCT_URL en http : seulement http://localhost (dev).')
+}
+
 android {
-    namespace = "coop.causette.app"
+    namespace = "app.causette.demo"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "coop.causette.app"
+        // Identifiant neutre pour la démo ; l'identifiant définitif sera choisi à la publication sur les stores.
+        applicationId "app.causette.demo"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode 1
         versionName "1.0"
+        manifestPlaceholders = [
+            productHost   : productHost,
+            productPort   : String.valueOf(productUri.port > 0 ? productUri.port : (productUri.scheme == 'https' ? 443 : 80)),
+            // schéma inversé du domaine produit (repli du lien d'appli) : causette.example -> example.causette
+            redirectScheme: productHost.split('\\.').reverse().join('.'),
+        ]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
