@@ -85,7 +85,7 @@ services:
     build: ../web
     environment:
       # dev uniquement : les valeurs localhost ne vivent que dans cette stack
-      CAUSETTE_CONNECT_SRC: "http://localhost:8008 http://localhost:8080 http://localhost:8090"
+      CAUSETTE_CONNECT_SRC: "http://localhost:8008 http://localhost:8080 http://localhost:8090 http://localhost:8091"
     volumes:
       # config.json de dev servie par le serveur statique (non incluse dans l'image)
       - ./web/config.json:/usr/share/nginx/html/config.json:ro

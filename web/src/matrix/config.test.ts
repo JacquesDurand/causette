@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getConfig, loadConfig, parseConfig, type AppConfig } from './config'
 
-const MINIMAL: AppConfig = { homeserverUrl: 'https://matrix.test', escrowUrl: 'https://escrow.test' }
+const MINIMAL: AppConfig = {
+  homeserverUrl: 'https://matrix.test',
+  escrowUrl: 'https://escrow.test',
+  accueilUrl: 'https://accueil.test',
+}
 
 const FULL: AppConfig = {
   ...MINIMAL,
@@ -32,7 +36,7 @@ describe('parseConfig', () => {
     expect(() => parseConfig([MINIMAL])).toThrow(/objet JSON/)
   })
 
-  it.each(['homeserverUrl', 'escrowUrl'])('rejette un champ requis manquant (%s)', (field) => {
+  it.each(['homeserverUrl', 'escrowUrl', 'accueilUrl'])('rejette un champ requis manquant (%s)', (field) => {
     const rest: Record<string, unknown> = { ...MINIMAL }
     delete rest[field]
     expect(() => parseConfig(rest)).toThrow(new RegExp(field))
@@ -59,6 +63,7 @@ describe('loadConfig', () => {
     await loadConfig()
     expect(getConfig().homeserverUrl).toBe('http://localhost:8008')
     expect(getConfig().escrowUrl).toBe('http://localhost:8090')
+    expect(getConfig().accueilUrl).toBe('http://localhost:8091')
   })
 
   it('utilise les valeurs par défaut quand le serveur renvoie la page HTML de repli', async () => {
