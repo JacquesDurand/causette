@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ACCUEIL_URL, expectNoCryptoJargon, login, promoteAdmin, registerUser, type TestUser } from './helpers'
+import { ACCUEIL_URL, expectNoCryptoJargon, invitationToken, login, promoteAdmin, registerUser, type TestUser } from './helpers'
 
 // Issue #77 : interface admin des invitations, contre la vraie stack (MAS, accueil).
 test.describe.configure({ mode: 'serial' })
@@ -24,15 +24,26 @@ test('un compte non admin ne voit pas l’entrée d’invitation', async ({ page
 
 test('un admin crée un lien, le copie, puis l’annule : le lien annulé est refusé', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const requested: string[] = []
+  page.on('request', (r) => requested.push(r.url()))
   await login(page, admin)
+  const { productUrl } = (await (await page.request.get('/config.json')).json()) as { productUrl?: string }
+  const clientHost = new URL(page.url()).host
   await page.getByRole('button', { name: 'Inviter dans l’association' }).click()
   const dialog = page.getByRole('dialog', { name: 'Inviter quelqu’un dans l’association' })
   await dialog.getByRole('button', { name: 'Créer un lien d’invitation' }).click()
 
   const link = await dialog.getByLabel('Lien d’invitation').inputValue()
+  // Format B1 : `<domaine produit>/rejoindre/<host du client web>#t=<jeton>` (lien direct sans domaine produit)
   const url = new URL(link)
-  expect(url.pathname).toMatch(/^\/rejoindre\/[a-z0-9-]+$/)
-  const token = url.searchParams.get('t')!
+  const token = invitationToken(link)
+  expect(link).toBe(
+    productUrl
+      ? `${productUrl.replace(/\/+$/, '')}/rejoindre/${clientHost}#t=${encodeURIComponent(token)}`
+      : `${new URL(page.url()).origin}/rejoindre#t=${encodeURIComponent(token)}`,
+  )
+  expect(url.search).toBe('')
+  expect(url.hash).toBe(`#t=${encodeURIComponent(token)}`)
   expect(token.length).toBeGreaterThan(20)
   await expect(dialog.getByText(/Valable jusqu’au \d{1,2} \p{L}+\./u)).toBeVisible()
   await expect(dialog.getByRole('img', { name: /QR code/ })).toBeVisible()
@@ -59,4 +70,7 @@ test('un admin crée un lien, le copie, puis l’annule : le lien annulé est re
   const refused = await verify()
   expect(refused.status()).toBe(410)
   expect(await refused.json()).toEqual({ error: 'invitation_cancelled' })
+
+  // Aucune requête du navigateur (donc aucune adresse du domaine produit) n'a porté le jeton
+  expect(requested.filter((u) => u.includes(token))).toEqual([])
 })

@@ -1,4 +1,4 @@
-// Lien d'invitation `/rejoindre/<org>?t=<jeton>` : lecture du jeton et mémorisation du prénom.
+// Lien d'invitation `/rejoindre#t=<jeton>` (ou `?t=` des anciens liens) : lecture du jeton et mémorisation du prénom.
 import { getConfig } from '../matrix/config'
 
 const TOKEN_KEY ='causette.joinToken'
@@ -17,16 +17,27 @@ export function isJoinPath(pathname = window.location.pathname): boolean {
  */
 export function takeJoinToken(): string | null {
   const url = new URL(window.location.href)
-  const fromUrl = url.searchParams.get('t')
-  if (fromUrl !== null) {
+  // Fragment d'abord (format B1), puis `?t=` des liens déjà envoyés. Les autres paramètres du fragment
+  // (p.ex. un retour de connexion `state`/`code`) sont conservés tels quels.
+  const hash = new URLSearchParams(url.hash.slice(1))
+  const fromHash = hash.get('t')
+  const fromQuery = url.searchParams.get('t')
+  if (fromHash !== null || fromQuery !== null) {
     url.searchParams.delete('t')
-    history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+    let fragment = url.hash
+    if (fromHash !== null) {
+      hash.delete('t')
+      const rest = hash.toString()
+      fragment = rest ? `#${rest}` : ''
+    }
+    history.replaceState(null, '', `${url.pathname}${url.search}${fragment}`)
+    const token = fromHash || fromQuery || ''
     try {
-      sessionStorage.setItem(TOKEN_KEY, fromUrl)
+      sessionStorage.setItem(TOKEN_KEY, token)
     } catch {
       // stockage indisponible : le jeton reste seulement dans la valeur renvoyée
     }
-    return fromUrl || null
+    return token || null
   }
   try {
     return sessionStorage.getItem(TOKEN_KEY) || null

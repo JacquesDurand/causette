@@ -67,6 +67,8 @@ describe('isLoginCallback', () => {
     ['code=c', false],
     ['state=s&code=c', true],
     ['state=s&error=access_denied', true],
+    ['t=abc', false],
+    ['t=abc&state=s', false],
   ])('%s → %s', (hash, expected) => {
     setHash(hash)
     expect(isLoginCallback()).toBe(expected)

@@ -42,6 +42,13 @@ describe('parseConfig', () => {
     expect(() => parseConfig(rest)).toThrow(new RegExp(field))
   })
 
+  it('accepte un productUrl optionnel et rejette un productUrl vide ou non textuel', () => {
+    expect(parseConfig({ ...MINIMAL, productUrl: 'https://causette.example' }).productUrl).toBe('https://causette.example')
+    expect(parseConfig(MINIMAL).productUrl).toBeUndefined()
+    expect(() => parseConfig({ ...MINIMAL, productUrl: '' })).toThrow(/productUrl/)
+    expect(() => parseConfig({ ...MINIMAL, productUrl: 42 })).toThrow(/productUrl/)
+  })
+
   it('rejette une organisation sans nom', () => {
     expect(() => parseConfig({ ...MINIMAL, organization: {} })).toThrow(/organization/)
   })

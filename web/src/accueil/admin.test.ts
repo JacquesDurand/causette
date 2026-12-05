@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as config from '../matrix/config'
 import {
   AccueilError,
   cancelInvitation,
@@ -7,7 +8,6 @@ import {
   invitationLink,
   listInvitations,
   listMembers,
-  organizationSlug,
   removeMember,
 } from './admin'
 
@@ -93,13 +93,24 @@ describe('accueil/admin', () => {
     expect(await checkIsAdmin('t')).toBe(false)
   })
 
-  it('fabrique un slug d’organisation', () => {
-    expect(organizationSlug('Syndicat Étoile & Co')).toBe('syndicat-etoile-co')
-    expect(organizationSlug(undefined)).toBe('causette')
-    expect(organizationSlug('***')).toBe('causette')
+  it('sans productUrl : lien direct vers le client web, jeton dans le fragment', () => {
+    expect(invitationLink('a-b_c')).toBe(`${window.location.origin}/rejoindre#t=a-b_c`)
   })
 
-  it('compose le lien d’invitation sur l’origine du client web', () => {
-    expect(invitationLink('a-b_c')).toBe(`${window.location.origin}/rejoindre/causette?t=a-b_c`)
+  it('avec productUrl : domaine produit, host du client web, jeton dans le fragment', () => {
+    const base = config.getConfig()
+    const spy = vi.spyOn(config, 'getConfig')
+    const host = new URL(window.location.origin).host
+    spy.mockReturnValue({ ...base, productUrl: 'https://causette.example' })
+    expect(invitationLink('a-b_c')).toBe(`https://causette.example/rejoindre/${host}#t=a-b_c`)
+    // barre finale tolérée, un port de dev est conservé
+    spy.mockReturnValue({ ...base, productUrl: 'http://localhost:8082/' })
+    expect(invitationLink('x')).toBe(`http://localhost:8082/rejoindre/${host}#t=x`)
+  })
+
+  it('encode le jeton dans le fragment et n’en met aucun dans la requête', () => {
+    const link = invitationLink('a+b/c=')
+    expect(link).toContain('#t=a%2Bb%2Fc%3D')
+    expect(link).not.toContain('?')
   })
 })
