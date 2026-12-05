@@ -529,7 +529,7 @@ account:
   password_registration_enabled: false
 ```
 
-Les comptes ne se créent plus que par le service accueil (API admin) ou `mas-cli manage register-user`. Le bouton « Créer un compte » de la page d'accueil de Causette passe par l'inscription de MAS : il ne fonctionne plus une fois le réglage coupé. En dev, le réglage reste à `true` : les tests de bout en bout créent leurs comptes avec `mas-cli`, et le dev garde l'inscription libre. La connexion enchaînée après « Rejoindre » n'est pas touchée (c'est une connexion, pas une inscription).
+Les comptes ne se créent plus que par le service accueil (API admin) ou `mas-cli manage register-user`. L'écran d'accueil de Causette n'expose plus de bouton « Créer un compte » : il ne propose que « Se connecter » et une phrase qui renvoie vers l'invitation. En dev, le réglage reste à `true` : les tests de bout en bout créent leurs comptes avec `mas-cli`, et le dev garde l'inscription libre. La connexion enchaînée après « Rejoindre » n'est pas touchée (c'est une connexion, pas une inscription).
 
 ### Robot Causette et groupe commun (issue #78)
 
