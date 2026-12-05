@@ -1,0 +1,84 @@
+# Reverse proxy de la démo (issue #91). Les variables {$…} viennent de demo.env (via compose.yaml).
+# Caddy écoute sur HTTP_PORT / HTTPS_PORT (80/443 sur un serveur, ports hauts en essai local) :
+# les adresses de site restent sans port, Caddy compose lui-même les redirections.
+#
+# Routes d'administration NON exposées (répondent 404, jamais transmises au service) :
+#   - auth.<domaine>      /api/*            (API d'admin de MAS et sa documentation, §11)
+#   - sequestre.<domaine> /v1/admin/*       (effacement des clés, §9)
+#   - matrix.<domaine>    tout sauf /_matrix/*  (donc /_synapse/admin, /_synapse/mas)
+# Le service accueil appelle MAS et Synapse par le réseau interne : il n'en a pas besoin.
+{
+	http_port {$HTTP_PORT}
+	https_port {$HTTPS_PORT}
+	email {$ACME_EMAIL}
+	{$CADDY_GLOBAL_OPTS}
+}
+
+# .well-known Matrix (le nom du serveur Matrix est matrix.<domaine>, voir README).
+(matrix_wellknown) {
+	handle /.well-known/matrix/client {
+		header Content-Type application/json
+		header Access-Control-Allow-Origin *
+		respond `{"m.homeserver":{"base_url":"https://matrix.{$DOMAIN}{$PUBLIC_SUFFIX}"},"org.matrix.msc2965.authentication":{"issuer":"https://auth.{$DOMAIN}{$PUBLIC_SUFFIX}/","account":"https://auth.{$DOMAIN}{$PUBLIC_SUFFIX}/account/"}}` 200
+	}
+	handle /.well-known/matrix/server {
+		header Content-Type application/json
+		respond `{"m.server":"matrix.{$DOMAIN}:{$HTTPS_PORT}"}` 200
+	}
+}
+
+# Domaine produit : site statique (accueil, page de repli /rejoindre/…, assetlinks.json)
+{$DOMAIN} {
+	encode zstd gzip
+	import matrix_wellknown
+	handle {
+		reverse_proxy site:8080
+	}
+}
+
+# Client web de l'organisation de démo
+chat.{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:8080
+}
+
+# MAS (authentification)
+auth.{$DOMAIN} {
+	encode zstd gzip
+	@admin path /api /api/*
+	handle @admin {
+		respond "Not found" 404
+	}
+	handle {
+		reverse_proxy mas:8080
+	}
+}
+
+# Synapse : seulement l'API Matrix
+matrix.{$DOMAIN} {
+	import matrix_wellknown
+	@matrix path /_matrix/*
+	handle @matrix {
+		reverse_proxy synapse:8008
+	}
+	handle {
+		respond "Not found" 404
+	}
+}
+
+# Séquestre
+sequestre.{$DOMAIN} {
+	@admin path /v1/admin /v1/admin/*
+	handle @admin {
+		respond "Not found" 404
+	}
+	handle {
+		reverse_proxy escrow:8090
+	}
+}
+
+# Service accueil (invitations, création de comptes). Pas de route d'admin propre : les routes
+# d'administration vérifient le statut admin dans MAS.
+accueil.{$DOMAIN} {
+	reverse_proxy accueil:8091
+}

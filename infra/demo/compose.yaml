@@ -1,0 +1,149 @@
+# Variante « démo » de la stack (issue #91) : mêmes images et Dockerfiles que infra/compose.yaml,
+# mais derrière Caddy (HTTPS), sans aucun port publié sauf ceux de Caddy.
+# Nom de projet et volumes distincts de la stack de dev (`causette`) : les deux peuvent coexister.
+# À lancer par ./demo.sh (qui fournit --env-file .state/compose.env), voir README.md.
+name: causette-demo
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${DEMO_SUBNET}
+
+volumes:
+  postgres_data:
+  synapse_data:
+  caddy_data:
+  caddy_config:
+
+services:
+  postgres:
+    restart: unless-stopped
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: causette
+      POSTGRES_PASSWORD_FILE: /secrets/postgres_password
+      POSTGRES_DB: causette
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      # Crée les bases (collation C pour Synapse) ; les bases *_test ne servent à rien ici mais sont inoffensives.
+      - ../postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./.state/secrets/postgres_password:/secrets/postgres_password:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "causette"]
+      interval: 2s
+      retries: 30
+
+  mas:
+    restart: unless-stopped
+    build: ../mas
+    command: ["server", "--config", "/config/config.yaml", "--config", "/secrets/mas-secrets.yaml"]
+    volumes:
+      - ./.state/config/mas.yaml:/config/config.yaml:ro
+      - ./.state/secrets/mas-secrets.yaml:/secrets/mas-secrets.yaml:ro
+      - ./.state/secrets/synapse_mas_secret:/secrets/synapse_mas_secret:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Le volume neuf de Synapse appartient à root, alors que Synapse tourne en uid 991 (image officielle).
+  synapse-data-init:
+    image: ghcr.io/element-hq/synapse:latest
+    user: root
+    entrypoint: ["chown", "991:991", "/data"]
+    volumes:
+      - synapse_data:/data
+
+  synapse:
+    restart: unless-stopped
+    image: ghcr.io/element-hq/synapse:latest
+    environment:
+      SYNAPSE_CONFIG_PATH: /config/homeserver.yaml
+    volumes:
+      - ./.state/config/homeserver.yaml:/config/homeserver.yaml:ro
+      - ../synapse/log.config:/config/log.config:ro
+      - synapse_data:/data
+      - ./.state/secrets/synapse_mas_secret:/secrets/synapse_mas_secret:ro
+    depends_on:
+      synapse-data-init: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      mas: { condition: service_started }
+
+  escrow:
+    restart: unless-stopped
+    build: ../../escrow
+    environment:
+      DATABASE_URL: postgresql://causette:${DB_PASSWORD}@postgres/escrow
+      HOMESERVER_URL: http://synapse:8008
+      ESCROW_KEY_FILE: /secrets/escrow_key
+      ADMIN_SECRET_FILE: /secrets/escrow_admin_secret
+      # Origines autorisées (CORS) : le client web de l'organisation et la coque Android (Capacitor,
+      # origine fixe https://localhost). Aucune autre.
+      ALLOWED_ORIGINS: https://chat.${DOMAIN}${PUBLIC_SUFFIX},https://localhost
+    volumes:
+      - ./.state/secrets/escrow_key:/secrets/escrow_key:ro
+      - ./.state/secrets/escrow_admin_secret:/secrets/escrow_admin_secret:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  accueil:
+    restart: unless-stopped
+    build: ../../accueil
+    environment:
+      DATABASE_URL: postgresql://causette:${DB_PASSWORD}@postgres/accueil
+      HOMESERVER_URL: http://synapse:8008
+      MAS_URL: http://mas:8080
+      MAS_CLIENT_ID: 01KT7ACC3E1DEM0000000000AB
+      MAS_CLIENT_SECRET_FILE: /secrets/accueil_client_secret
+      ESCROW_URL: http://escrow:8090
+      ESCROW_ADMIN_SECRET_FILE: /secrets/escrow_admin_secret
+      BOT_USERNAME: causette
+      BOT_DISPLAY_NAME: Causette
+      COMMON_GROUP_NAME: ${COMMON_GROUP_NAME}
+      ALLOWED_ORIGINS: https://chat.${DOMAIN}${PUBLIC_SUFFIX},https://localhost
+    volumes:
+      # Seulement ses propres secrets : jamais la clé du séquestre ni ceux de MAS.
+      - ./.state/secrets/accueil_client_secret:/secrets/accueil_client_secret:ro
+      - ./.state/secrets/escrow_admin_secret:/secrets/escrow_admin_secret:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      mas: { condition: service_started }
+      escrow: { condition: service_started }
+
+  web:
+    restart: unless-stopped
+    build: ../../web
+    environment:
+      # CSP du client : seules les origines publiques de la démo (le navigateur les joint).
+      CAUSETTE_CONNECT_SRC: "https://matrix.${DOMAIN}${PUBLIC_SUFFIX} https://auth.${DOMAIN}${PUBLIC_SUFFIX} https://sequestre.${DOMAIN}${PUBLIC_SUFFIX} https://accueil.${DOMAIN}${PUBLIC_SUFFIX}"
+    volumes:
+      - ./.state/config/web-config.json:/usr/share/nginx/html/config.json:ro
+
+  site:
+    restart: unless-stopped
+    build: ../../site
+    environment:
+      ANDROID_PACKAGE: ${ANDROID_PACKAGE}
+      ANDROID_CERT_SHA256: ${ANDROID_CERT_SHA256}
+      APP_INSTALL_URL: ${APP_INSTALL_URL}
+
+  caddy:
+    restart: unless-stopped
+    image: caddy:2.10.2-alpine
+    environment:
+      DOMAIN: ${DOMAIN}
+      PUBLIC_SUFFIX: ${PUBLIC_SUFFIX}
+      ACME_EMAIL: ${ACME_EMAIL}
+      HTTP_PORT: ${HTTP_PORT}
+      HTTPS_PORT: ${HTTPS_PORT}
+      CADDY_GLOBAL_OPTS: ${CADDY_GLOBAL_OPTS}
+    ports:
+      # Caddy écoute sur les ports publics eux-mêmes : les redirections HTTP→HTTPS et les adresses
+      # publiques restent correctes avec des ports non standard.
+      - "${HTTP_PORT}:${HTTP_PORT}"
+      - "${HTTPS_PORT}:${HTTPS_PORT}"
+      - "${HTTPS_PORT}:${HTTPS_PORT}/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [mas, synapse, escrow, accueil, web, site]

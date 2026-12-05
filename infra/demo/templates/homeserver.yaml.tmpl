@@ -1,0 +1,47 @@
+# Config Synapse de la DÉMO (issue #91), rendue par `./demo.sh setup` dans .state/config/homeserver.yaml.
+# Nom du serveur Matrix = matrix.<domaine> (sans port) : le client en déduit le `login_hint` de MAS
+# depuis le domaine de homeserverUrl. Identifiants : @nom:matrix.<domaine>.
+server_name: "matrix.${DOMAIN}"
+public_baseurl: "https://matrix.${DOMAIN}${PUBLIC_SUFFIX}/"
+pid_file: /data/homeserver.pid
+signing_key_path: /data/signing.key
+media_store_path: /data/media_store
+report_stats: false
+trusted_key_servers: []
+suppress_key_server_warning: true
+
+listeners:
+  - port: 8008
+    type: http
+    tls: false
+    # Derrière Caddy : l'adresse du client vient de X-Forwarded-For. Seul le réseau Docker joint ce port.
+    x_forwarded: true
+    bind_addresses: ["0.0.0.0"]
+    resources:
+      - names: [client]
+        compress: false
+
+database:
+  name: psycopg2
+  args:
+    host: postgres
+    user: causette
+    password: "${DB_PASSWORD}"
+    dbname: synapse
+    cp_min: 2
+    cp_max: 10
+
+log_config: /config/log.config
+
+# Pas de fédération
+federation_domain_whitelist: []
+
+# Inscription fermée côté Synapse (l'authentification est entièrement déléguée à MAS)
+enable_registration: false
+matrix_authentication_service:
+  enabled: true
+  # Réseau interne : Synapse parle à MAS sans passer par Caddy.
+  endpoint: http://mas:8080/
+  secret_path: /secrets/synapse_mas_secret
+
+encryption_enabled_by_default_for_room_type: all

@@ -5,6 +5,10 @@ target/
 
 infra/.secrets/
 infra/data/
+# Démo de prod (infra/demo) : réglages locaux, secrets générés, configs rendues, sauvegardes
+infra/demo/demo.env
+infra/demo/.state/
+infra/demo/backups/
 # Versionné malgré un éventuel « *.sql » dans un gitignore global
 !infra/postgres/init.sql
 .env
