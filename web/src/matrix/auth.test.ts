@@ -89,6 +89,16 @@ describe('startLogin', () => {
     expect(href).toContain('prompt=create')
   })
 
+  it('ajoute login_hint à l’adresse de MAS quand on le demande, sans toucher au reste', async () => {
+    mockLocationHref()
+    await startLogin('login', 'mxid:@alice:localhost')
+    const url = new URL(href)
+    expect(url.searchParams.get('login_hint')).toBe('mxid:@alice:localhost')
+    expect(url.searchParams.get('state')).toBeTruthy()
+    await startLogin()
+    expect(href).not.toContain('login_hint')
+  })
+
   it('garde le contexte PKCE pour le retour', async () => {
     mockLocationHref()
     await startLogin()
