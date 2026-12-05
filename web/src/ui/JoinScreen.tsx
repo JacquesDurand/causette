@@ -93,7 +93,7 @@ export function JoinScreen() {
       forgetJoinToken()
       rememberDisplayName(created, values.name)
       setStep({ kind: 'done' })
-      await startLogin('login', loginHintFor(created))
+      await startLogin(loginHintFor(created))
     } catch (e) {
       setBusy(false)
       const code = e instanceof JoinError ? e.code : 'unknown'

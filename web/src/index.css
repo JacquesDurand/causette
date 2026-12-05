@@ -41,6 +41,7 @@ button { font: inherit; cursor: pointer; border-radius: 12px; border: none; padd
 .center { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1rem; text-align: center; }
 .welcome h1 { font-size: 2.6rem; margin: 0; color: var(--text); }
 .subtitle { color: var(--muted); max-width: 28rem; }
+.welcome-invite { color: var(--text); max-width: 28rem; margin: 0; }
 .error { color: var(--error); }
 .warning { background: #fff3cd; color: #5c4400; padding: 0.6em; border-radius: 8px; font-size: 0.9rem; }
 .empty { color: var(--muted); }
