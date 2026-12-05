@@ -29,6 +29,8 @@ Variables du service `site` (voir `infra/compose.yaml`) : `ANDROID_PACKAGE` et `
 (`/.well-known/assetlinks.json`, valeurs factices en dev), `APP_INSTALL_URL` (bouton « Installer l'appli »,
 masqué si vide).
 
+Démo sur Internet (Caddy, HTTPS, APK de démo signé) : [infra/demo/README.md](infra/demo/README.md).
+
 ### Stack créée avec Postgres 17
 
 Postgres 19 ne relit pas les données d'une version majeure précédente, et l'image range désormais

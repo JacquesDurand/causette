@@ -44,3 +44,7 @@ cd ../web && pnpm test:e2e
 - `site-repli.spec.ts` teste le domaine produit (service `site`, `http://localhost:8082`) : page de repli
   `/rejoindre/<domaine>#t=…`, refus des domaines malveillants, jeton absent des requêtes, `assetlinks.json`.
   Autre adresse : `E2E_SITE_URL=http://… pnpm test:e2e`.
+- **Viser la démo de prod** (`infra/demo`, issue #91) plutôt que la stack de dev : variables `E2E_COMPOSE_ARGS` (arguments
+  `docker compose` pour `mas-cli` et `psql`), `E2E_HOMESERVER_URL`, `E2E_SERVER_NAME`, `E2E_MAS_PORT`, `E2E_IGNORE_HTTPS_ERRORS=1`
+  (certificats internes de Caddy), en plus de `E2E_BASE_URL`, `E2E_ACCUEIL_URL` et `E2E_SITE_URL`. Exemple complet dans `infra/demo/README.md`.
+  `rejoindre-site.spec.ts` fait le parcours par le domaine produit : lien d'invitation, page de repli, compte, groupe commun, message chiffré.
