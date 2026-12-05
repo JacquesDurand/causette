@@ -2,10 +2,13 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { APP_NAME, loadConfig } from './matrix/config'
+import { listenForLoginCallback } from './native/login'
 import { applyTheme } from './ui/theme'
 
 // Pas de StrictMode : il lancerait deux fois l'initialisation du client Matrix
 const root = createRoot(document.getElementById('root')!)
+
+listenForLoginCallback() // natif : retour de MAS par le schéma personnalisé
 
 async function start() {
   let config

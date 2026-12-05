@@ -26,3 +26,8 @@ dist-ssr
 # Playwright
 test-results
 playwright-report
+
+# Capacitor : build web pour la coque Android (généré par pnpm cap:sync)
+dist-android
+# Le .gitignore global de certaines machines ignore *.jar
+!android/gradle/wrapper/gradle-wrapper.jar

@@ -11,9 +11,14 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "cap:sync": "vite build --outDir dist-android && cp capacitor/config.dev.json dist-android/config.json && cap sync android",
+    "android:build": "pnpm cap:sync && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/browser": "^9.0.2",
+    "@capacitor/core": "9.0.0",
     "@matrix-org/matrix-sdk-crypto-wasm": "18.9.2",
     "matrix-js-sdk": "^45.2.0",
     "qrcode-generator": "^2.0.4",
@@ -21,6 +26,8 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@capacitor/android": "9.0.0",
+    "@capacitor/cli": "9.0.0",
     "@playwright/test": "^1.65.2",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",

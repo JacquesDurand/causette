@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Causette</string>
+    <string name="title_activity_main">Causette</string>
+    <string name="package_name">coop.causette.app</string>
+    <string name="custom_url_scheme">coop.causette.app</string>
+</resources>

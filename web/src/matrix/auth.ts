@@ -2,6 +2,8 @@
 // L'utilisateur saisit ses identifiants sur la page de MAS ; l'appli ne voit jamais le mot de passe.
 import { createClient, OAuth2, type ValidatedAuthMetadata } from 'matrix-js-sdk'
 import { APP_NAME, getConfig, REDIRECT_URI } from './config'
+import { IS_NATIVE } from '../native/platform'
+import { openAuthorizationUrl } from '../native/login'
 import { saveSession, type StoredSession } from './session'
 
 if (import.meta.hot) {
@@ -29,7 +31,7 @@ async function getOrRegisterClientId(metadata: ValidatedAuthMetadata): Promise<s
     client_name: APP_NAME,
     client_uri: `${window.location.origin}/`,
     redirect_uris: [REDIRECT_URI],
-    application_type: 'web',
+    application_type: IS_NATIVE ? 'native' : 'web',
   })
   localStorage.setItem(clientIdKey(metadata.issuer), clientId)
   return clientId
@@ -46,7 +48,7 @@ export async function startLogin(loginHint?: string): Promise<void> {
   const url = new URL(await oauth.generateAuthorizationCodeGrantUrl(state, REDIRECT_URI, 'fragment'))
   // Le SDK ne gère pas login_hint (OIDC Core) : MAS préremplit l'identifiant avec `mxid:@nom:serveur`.
   if (loginHint) url.searchParams.set('login_hint', loginHint)
-  window.location.href = url.toString()
+  await openAuthorizationUrl(url.toString())
 }
 
 /** Indique si l'URL courante est un retour de la page de connexion. */
