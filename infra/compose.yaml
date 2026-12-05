@@ -58,7 +58,8 @@ services:
       ADMIN_SECRET_FILE: /secrets/escrow_admin_secret
       ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081
     volumes:
-      - ./.secrets:/secrets:ro
+      - ./.secrets/escrow_key:/secrets/escrow_key:ro
+      - ./.secrets/escrow_admin_secret:/secrets/escrow_admin_secret:ro
     ports:
       - "8090:8090"
     depends_on:
@@ -82,7 +83,9 @@ services:
       COMMON_GROUP_NAME: Toute l'association
       ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081
     volumes:
-      - ./.secrets:/secrets:ro
+      # Seulement ses propres secrets : jamais la clé du séquestre (escrow_key) ni ceux de MAS.
+      - ./.secrets/accueil_client_secret:/secrets/accueil_client_secret:ro
+      - ./.secrets/escrow_admin_secret:/secrets/escrow_admin_secret:ro
     ports:
       - "8091:8091"
     depends_on:

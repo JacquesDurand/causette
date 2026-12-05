@@ -509,7 +509,7 @@ Idempotent : retirer un compte déjà désactivé rappelle `deactivate` (succès
 
 **Nouvelles clés de groupe** : à la sortie du membre, le SDK des membres restants invalide la session Megolm du salon ; leur message suivant utilise une nouvelle session, jamais envoyée à l'ancien membre. Prouvé en e2e : `content.session_id` des événements chiffrés du groupe commun change entre le message d'avant et celui d'après le retrait. Limite : l'ancien membre garde les messages et les clés qu'il avait déjà reçus (rien n'est rétroactif).
 
-La liste (`GET /v1/members`) lit les comptes actifs dans MAS (`GET /api/admin/v1/users?filter[status]=active`, paginé par curseur) ; le nom affiché vient du profil Matrix, lu avec le jeton de l'admin qui demande (aucun droit en plus), à défaut l'identifiant. Dans la stack de dev, `infra/.secrets/` est monté en entier dans les deux conteneurs ; en production, ne monter dans chaque service que ses propres secrets.
+La liste (`GET /v1/members`) lit les comptes actifs dans MAS (`GET /api/admin/v1/users?filter[status]=active`, paginé par curseur) ; le nom affiché vient du profil Matrix, lu avec le jeton de l'admin qui demande (aucun droit en plus), à défaut l'identifiant. Chaque service ne reçoit que ses propres secrets (`infra/compose.yaml`) : le service accueil voit `accueil_client_secret` et `escrow_admin_secret`, jamais la clé du séquestre (`escrow_key`) ; le séquestre voit `escrow_key` et `escrow_admin_secret`. À reproduire en production.
 
 ### Page « Rejoindre » (client web, issue #76)
 
