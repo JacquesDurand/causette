@@ -113,19 +113,18 @@ export async function checkIsAdmin(token: string): Promise<boolean> {
   }
 }
 
-/** Identifiant d'organisation du lien : slug du nom configuré (le config.json n'a pas d'identifiant dédié). */
-export function organizationSlug(name: string | undefined): string {
-  const slug = (name ?? '')
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-  return slug || 'causette'
-}
-
-/** Lien à transmettre : `<origine du client web>/rejoindre/<org>?t=<jeton>`. */
+/**
+ * Lien à transmettre (format B1, docs/architecture.md §11). Le jeton va dans le fragment : il n'est jamais
+ * envoyé au serveur, donc absent des journaux du domaine produit.
+ * - avec `productUrl` : `<productUrl>/rejoindre/<host du client web>#t=<jeton>` ;
+ * - sans : `<origine du client web>/rejoindre#t=<jeton>`.
+ */
 export function invitationLink(token: string): string {
-  const org = organizationSlug(getConfig().organization?.name)
-  return `${window.location.origin}/rejoindre/${org}?t=${encodeURIComponent(token)}`
+  const fragment = `#t=${encodeURIComponent(token)}`
+  const productUrl = getConfig().productUrl
+  if (productUrl) {
+    const host = new URL(window.location.origin).host
+    return `${productUrl.replace(/\/+$/, '')}/rejoindre/${host}${fragment}`
+  }
+  return `${window.location.origin}/rejoindre${fragment}`
 }

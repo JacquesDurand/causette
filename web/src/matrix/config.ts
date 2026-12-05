@@ -12,6 +12,8 @@ export interface AppConfig {
   homeserverUrl: string
   escrowUrl: string
   accueilUrl: string
+  /** Domaine produit (liens d'invitation `<productUrl>/rejoindre/<domaine>#t=…`) ; absent : lien direct vers le client web. */
+  productUrl?: string
   organization?: OrganizationConfig
   theme?: ThemeConfig
 }
@@ -53,6 +55,8 @@ export function parseConfig(raw: unknown): AppConfig {
     escrowUrl: requireString(raw.escrowUrl, 'escrowUrl'),
     accueilUrl: requireString(raw.accueilUrl, 'accueilUrl'),
   }
+
+  if (raw.productUrl !== undefined) config.productUrl = requireString(raw.productUrl, 'productUrl')
 
   if (raw.organization !== undefined) {
     if (!isRecord(raw.organization)) throw new Error('Configuration invalide : le champ « organization » doit être un objet.')

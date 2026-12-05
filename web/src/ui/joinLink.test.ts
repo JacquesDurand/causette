@@ -18,6 +18,34 @@ describe('isJoinPath', () => {
 })
 
 describe('takeJoinToken', () => {
+  it('lit le jeton dans le fragment (#t=) et l’efface de l’adresse', () => {
+    history.replaceState(null, '', '/rejoindre#t=abc_DEF-1')
+    expect(takeJoinToken()).toBe('abc_DEF-1')
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe('/rejoindre')
+    expect(window.location.href).not.toContain('abc_DEF-1')
+    expect(takeJoinToken()).toBe('abc_DEF-1')
+  })
+
+  it('décode le jeton encodé du fragment', () => {
+    history.replaceState(null, '', `/rejoindre#t=${encodeURIComponent('a+b/c=')}`)
+    expect(takeJoinToken()).toBe('a+b/c=')
+  })
+
+  it('préfère le fragment à ?t= et efface les deux', () => {
+    history.replaceState(null, '', '/rejoindre?t=ancien#t=nouveau')
+    expect(takeJoinToken()).toBe('nouveau')
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe('/rejoindre')
+  })
+
+  it('ne touche pas aux autres paramètres du fragment (retour de connexion)', () => {
+    history.replaceState(null, '', '/rejoindre#state=s&code=c')
+    expect(takeJoinToken()).toBeNull()
+    expect(window.location.hash).toBe('#state=s&code=c')
+    history.replaceState(null, '', '/rejoindre#state=s&t=abc')
+    expect(takeJoinToken()).toBe('abc')
+    expect(window.location.hash).toBe('#state=s')
+  })
+
   it('lit le jeton, le retire de l’adresse et le garde pour un rechargement', () => {
     history.replaceState(null, '', '/rejoindre/syndicat?t=abc_DEF-1&x=2#frag')
     expect(takeJoinToken()).toBe('abc_DEF-1')

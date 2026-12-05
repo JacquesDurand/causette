@@ -311,7 +311,7 @@ describe('Chat : invitations à l’association (admin)', () => {
     await clickButton('Inviter dans l’association')
     await clickButton('Créer un lien d’invitation')
 
-    expect(linkValue()).toBe(`${window.location.origin}/rejoindre/causette?t=jeton-secret-1`)
+    expect(linkValue()).toBe(`${window.location.origin}/rejoindre#t=jeton-secret-1`)
     expect(container.textContent).toContain('Copiez le lien maintenant : il ne pourra plus être affiché.')
     expect(container.textContent).toContain('Valable jusqu’au 12 décembre.')
     expect(container.querySelector('svg.qr[role="img"]')?.getAttribute('aria-label')).toContain('QR code')

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { createInvitationLink, expectNoCryptoJargon, login, promoteAdmin, registerUser } from './helpers'
+import { createInvitationLink, expectNoCryptoJargon, invitationToken, login, promoteAdmin, registerUser } from './helpers'
 
 // Issue #76 : un·e admin crée une invitation ; une nouvelle personne ouvre le lien, choisit son mot de passe
 // et arrive dans l'appli sans écran technique. Un lien déjà utilisé affiche le message prévu.
@@ -20,10 +20,13 @@ test('1. un·e admin crée une invitation, la personne invitée arrive dans l’
 
   const context = await browser.newContext()
   const guest = await context.newPage()
+  const token = invitationToken(link)
+  const requested: string[] = []
+  guest.on('request', (r) => requested.push(r.url()))
   await guest.goto(link)
 
-  // Le jeton n'est ni dans l'adresse ni dans la page
-  const token = new URL(link, 'http://x').searchParams.get('t')!
+  // Le jeton n'est ni dans l'adresse ni dans la page, et n'a voyagé dans aucune adresse de requête
+  // (le fragment n'est jamais envoyé ; le jeton ne part que dans le corps JSON vers le service accueil)
   await expect(guest.getByRole('heading', { name: /Bienvenue/ })).toBeFocused()
   expect(guest.url()).not.toContain(token)
   await expect(guest.locator('body')).not.toContainText(token)
@@ -55,6 +58,7 @@ test('1. un·e admin crée une invitation, la personne invitée arrive dans l’
       return ((await res.json()) as { displayname?: string }).displayname
     })
     .toBe('Camille')
+  expect(requested.filter((u) => u.includes(token))).toEqual([])
   await context.close()
 })
 
@@ -64,4 +68,19 @@ test('2. un lien déjà utilisé affiche le message prévu', async ({ page }) =>
   await expect(page.getByLabel('Votre mot de passe')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Ce lien n’est plus valable' })).toBeFocused()
   await expectNoCryptoJargon(page)
+})
+
+test('3. un ancien lien ?t= (envoyé avant le passage au fragment) est encore accepté, jeton effacé de l’adresse', async ({ browser, page }) => {
+  const admin = registerUser('admin-e2e', 'Admin E2E')
+  promoteAdmin(admin)
+  await login(page, admin)
+  const token = invitationToken(await createInvitationLink(page))
+
+  const context = await browser.newContext()
+  const guest = await context.newPage()
+  await guest.goto(`/rejoindre/e2e?t=${encodeURIComponent(token)}`)
+  await expect(guest.getByRole('heading', { name: /Bienvenue/ })).toBeFocused()
+  await expect(guest.getByLabel('Votre mot de passe')).toBeVisible()
+  expect(guest.url()).not.toContain(token)
+  await context.close()
 })

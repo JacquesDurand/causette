@@ -68,7 +68,8 @@ export function promoteAdmin(user: TestUser): void {
 
 /**
  * Crée une invitation avec le jeton de la session de la page (celle d'un·e admin connecté·e).
- * Renvoie l'adresse du lien à ouvrir ; le jeton Matrix n'est ni journalisé ni renvoyé.
+ * Renvoie le lien direct vers le client web (`/rejoindre#t=<jeton>`, jeton dans le fragment) : le site du
+ * domaine produit n'est pas servi par cette suite. Le jeton Matrix n'est ni journalisé ni renvoyé.
  */
 export async function createInvitationLink(page: Page): Promise<string> {
   const token = await page.evaluate(async () => {
@@ -81,7 +82,13 @@ export async function createInvitationLink(page: Page): Promise<string> {
     if (!res.ok) throw new Error(`création de l’invitation refusée (${res.status})`)
     return ((await res.json()) as { token: string }).token
   })
-  return `/rejoindre/e2e?t=${encodeURIComponent(token)}`
+  return `/rejoindre#t=${encodeURIComponent(token)}`
+}
+
+/** Jeton d'invitation d'un lien `…#t=<jeton>` (ou, ancien format, `…?t=<jeton>`). */
+export function invitationToken(link: string): string {
+  const url = new URL(link, 'http://x')
+  return new URLSearchParams(url.hash.slice(1)).get('t') ?? url.searchParams.get('t')!
 }
 
 /** Ouvre un groupe de la barre latérale. */

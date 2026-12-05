@@ -26,7 +26,7 @@ let root: Root
 
 beforeEach(() => {
   sessionStorage.clear()
-  history.replaceState(null, '', '/rejoindre/syndicat?t=secret-token')
+  history.replaceState(null, '', '/rejoindre#t=secret-token')
   api.verify.mockReset().mockResolvedValue(undefined)
   api.redeem.mockReset().mockResolvedValue('alice')
   api.startLogin.mockReset().mockResolvedValue(undefined)
