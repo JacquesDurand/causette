@@ -22,6 +22,12 @@ Scénario `groupe-commun.spec.ts` (issue #78) : un admin crée deux invitations 
 acceptée automatiquement), et peut y écrire ; la deuxième lit le message envoyé par la première après son arrivée. Le message
 antérieur à son arrivée n'est **pas lisible** (le robot n'a pas de clés et ne peut pas lancer le rattrapage #65) : le test fixe cette
 limite, documentée dans `docs/architecture.md` §11. Le service accueil doit être reconstruit (`docker compose up -d --build accueil web`).
+Scénario `depart.spec.ts` (issue #14) : un admin (invité par lien puis promu) retire depuis « Membres de l'association » un membre
+du groupe commun, avec confirmation. L'ancien jeton du membre répond 401 et sa page revient à l'écran de connexion, sa nouvelle
+connexion est refusée par MAS (« Compte supprimé »), il n'est plus dans le groupe, son entrée au séquestre est effacée (vérifiée en
+base `escrow` via `docker compose exec postgres psql`, sans lire de clé), et le message suivant de l'admin dans le groupe utilise une
+**nouvelle session Megolm** (comparaison des `content.session_id` des événements chiffrés lus par l'API Matrix). Un membre non admin
+reçoit 403 sur les routes. Le séquestre et l'accueil doivent être reconstruits et `infra/setup.sh` relancé (secret `escrow_admin_secret`).
 
 ```bash
 cd infra && docker compose up -d --build   # stack complète, client web servi par nginx sur :8081
