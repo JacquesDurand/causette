@@ -17,6 +17,11 @@ un compte promu admin (`mas-cli manage promote-admin`, helper `promoteAdmin`) cr
 `POST /v1/invitations/verify` du service accueil (`E2E_ACCUEIL_URL`, `http://localhost:8091` par défaut) refuse
 ensuite le lien (`410 invitation_cancelled`). Le service accueil et le `config.json` de la stack doivent être à jour
 (`accueilUrl`, et `http://localhost:8091` dans `CAUSETTE_CONNECT_SRC` de `infra/compose.yaml`).
+Scénario `groupe-commun.spec.ts` (issue #78) : un admin crée deux invitations ; chaque personne inscrite par le lien voit le groupe commun
+(« Toute l'association », chiffré) dès sa première connexion, déjà rejoint, sans écran ni bouton « Rejoindre » (invitation du robot
+acceptée automatiquement), et peut y écrire ; la deuxième lit le message envoyé par la première après son arrivée. Le message
+antérieur à son arrivée n'est **pas lisible** (le robot n'a pas de clés et ne peut pas lancer le rattrapage #65) : le test fixe cette
+limite, documentée dans `docs/architecture.md` §11. Le service accueil doit être reconstruit (`docker compose up -d --build accueil web`).
 
 ```bash
 cd infra && docker compose up -d --build   # stack complète, client web servi par nginx sur :8081

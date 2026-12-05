@@ -462,6 +462,7 @@ Erreurs : JSON `{"error": "<code>"}`, codes stables en anglais, aucun texte d'in
 | `DELETE /v1/invitations/{id}` | admin | `204` (idempotent) | `401`, `403`, `404 invitation_not_found`, `409 invitation_used` |
 | `POST /v1/invitations/verify` `{token}` | publique | `200 {valid: true, expires_at}` | `404 invitation_not_found`, `410 invitation_used`, `invitation_cancelled` ou `invitation_expired` |
 | `POST /v1/invitations/redeem` `{token, username, password}` | publique | `201 {username}` | ceux de `verify`, plus `400 invalid_username`, `409 username_taken`, `400 weak_password` |
+| `GET /v1/bot` | publique | `200 {user_id}` : identifiant Matrix du robot | `503 bot_unavailable` tant que le robot n'est pas en place |
 
 `500 internal_error` si MAS ou Synapse est injoignable ou répond de façon inattendue. Le jeton d'invitation voyage dans le corps JSON, jamais dans l'URL, pour ne pas apparaître dans les journaux d'accès.
 
@@ -509,3 +510,27 @@ account:
 ```
 
 Les comptes ne se créent plus que par le service accueil (API admin) ou `mas-cli manage register-user`. Le bouton « Créer un compte » de la page d'accueil de Causette passe par l'inscription de MAS : il ne fonctionne plus une fois le réglage coupé. En dev, le réglage reste à `true` : les tests de bout en bout créent leurs comptes avec `mas-cli`, et le dev garde l'inscription libre. La connexion enchaînée après « Rejoindre » n'est pas touchée (c'est une connexion, pas une inscription).
+
+### Robot Causette et groupe commun (issue #78)
+
+À l'inscription, la personne rejoint **le groupe commun** de l'organisation, et rien d'autre. Le service agit dans Matrix au nom d'un compte robot.
+
+**Compte et session du robot** (vérifié avec MAS 1.30) :
+
+- Au démarrage, le service crée le compte MAS `BOT_USERNAME` (défaut `causette`) s'il n'existe pas, sans mot de passe, et lui donne le nom affiché `BOT_DISPLAY_NAME` (défaut « Causette »).
+- Session : `POST /api/admin/v1/personal-sessions` avec le client admin, corps `{"actor_user_id": "<ULID MAS du robot>", "human_name": "Causette (service accueil)", "scope": "urn:matrix:client:api:* urn:matrix:client:device:CAUSETTEBOT", "expires_in": 3600}`. MAS renvoie un jeton d'accès Matrix (une seule fois), accepté par Synapse (`whoami`, `createRoom`). La session appartient au client admin (`owner_client_id`), pas à une personne.
+- Le jeton expire au bout d'une heure. `POST …/personal-sessions/{id}/regenerate` (`{"expires_in": 3600}`) en rend un nouveau (MAS répond 422 si la session a été révoquée, 404 si elle a disparu : le service en crée alors une nouvelle). Le service renouvelle sur un 401 de Synapse, puis réessaie une fois. Synapse peut accepter encore quelques instants l'ancien jeton (cache d'introspection).
+- **Stockage** : la base (`robot`) ne garde que l'identifiant MAS du compte et l'identifiant de la session, pas le jeton. Le jeton ne vit qu'en mémoire et n'est jamais journalisé ; au redémarrage on le régénère. Il n'y a donc aucun secret au repos à chiffrer ; la compromission de la base ne donne rien. Contrepartie : un seul exemplaire du service à la fois (un `regenerate` invalide le jeton de l'autre).
+
+**Groupe commun** : au démarrage, si la base (`groupe_commun`) n'a pas de groupe, le robot le crée avec `COMMON_GROUP_NAME` (défaut « Toute l'association ») : `preset: private_chat`, `m.room.encryption` (`m.megolm.v1.aes-sha2`) et `m.room.history_visibility: shared` dans `initial_state`. L'identifiant du salon est gardé en base. Si le nom configuré diffère du nom enregistré, le robot envoie `m.room.name` et met la base à jour : jamais de doublon. Fenêtre connue : un plantage entre la création du salon et son enregistrement en base laisserait un salon orphelin au démarrage suivant.
+
+**Niveaux de pouvoir** : le robot (créateur) est le seul niveau 100 ; les membres ont les droits par défaut de `private_chat` (envoyer, inviter), pas de renommage ni d'exclusion. Les admins Causette ne sont pas ajoutés : ils ne sont pas forcément membres du groupe, la liste des admins (MAS) évolue, et rien n'en dépend pour l'instant. Un futur besoin de modération passera par le robot (à faire avec #14).
+
+**Invitation après inscription** : `redeem` réussi, le service note le nom dans `invitations_groupe_en_attente`, puis le robot invite `@<nom>:<serveur>` (`POST /rooms/{id}/invite`, « déjà dans le salon » compte comme réussi) et efface la note. **Un échec n'échoue jamais l'inscription** : il est journalisé (statut et code d'erreur, rien de sensible), la note reste, et la reprise se fait au démarrage, toutes les 30 s (tâche de fond, tant que le robot n'est pas en place ou qu'il reste des notes) et après chaque nouvelle inscription. Si MAS ou Synapse n'est pas prêt au démarrage, le service démarre quand même et réessaie.
+
+**Côté client** : après connexion, `Chat` accepte automatiquement (`joinRoom`, sans écran) les invitations dont l'expéditeur (événement d'adhésion, signé par Synapse) est le robot, et **aucune autre**. L'identifiant du robot vient de `GET /v1/bot` plutôt que de `config.json` : une seule source de vérité (la config du service), pas de double réglage à tenir à jour. Si le service ne répond pas, aucune invitation n'est acceptée automatiquement (elle reste visible avec le bouton « Rejoindre »). Une acceptation échouée n'est pas retentée en boucle (au prochain chargement).
+
+**Chiffrement et historique : limite connue.** Le robot n'a pas de crypto : il crée le salon et invite, mais n'envoie aucun message et ne partage aucune clé. Constaté par le test e2e `groupe-commun.spec.ts` :
+
+- Un message écrit **après** l'arrivée d'une personne est lu par elle (les membres déjà présents partagent la clé de groupe avec le nouveau membre de façon habituelle, historique `shared`).
+- Un message écrit **avant** son arrivée **n'est pas lisible** : le rattrapage d'historique (#65, `shareRoomHistoryWithUser`) n'est lancé que par l'invitant, ici le robot qui n'a pas les clés ; et la sauvegarde/le séquestre ne couvrent que les clés de la personne elle-même. La personne voit « Ce message n'est pas encore lisible sur cet appareil. » Piste : faire lancer le rattrapage par un membre déjà présent à l'arrivée d'un nouveau membre du groupe commun (à décider, hors de cette issue).
