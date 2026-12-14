@@ -5,21 +5,22 @@
   "productUrl": "http://localhost:8082",
   "organization": { "name": "Tilia", "logoUrl": "/themes/tilia/logo.svg" },
   "theme": {
+    "font": "geometric",
     "light": {
-      "bg": "#f3f7f7",
+      "bg": "#f7f4ec",
       "panel": "#ffffff",
-      "text": "#1b2a2e",
-      "muted": "#4a5c61",
-      "accent": "#0f6b78",
-      "accentContrast": "#ffffff"
+      "text": "#121629",
+      "muted": "#57534e",
+      "accent": "#22a055",
+      "accentContrast": "#121629"
     },
     "dark": {
-      "bg": "#0f1b1e",
-      "panel": "#172629",
-      "text": "#e8f1f2",
-      "muted": "#a9bfc3",
-      "accent": "#3fb8c9",
-      "accentContrast": "#0b1a1d"
+      "bg": "#121629",
+      "panel": "#1c2139",
+      "text": "#f7f4ec",
+      "muted": "#a8a29e",
+      "accent": "#55d388",
+      "accentContrast": "#121629"
     }
   }
 }

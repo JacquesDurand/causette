@@ -50,8 +50,10 @@ d'affichage 2,5 rem (4 rem sur l'accueil), fond transparent lisible sur fond cla
 - **Les Tilleuls** : relevées dans les feuilles de style de https://les-tilleuls.coop/ (accent `#df3011`, texte `#131a25`
   et `#414956`, fond `#f0eded`, bleu nuit `#131a25` pour le mode sombre). Les surfaces et textes secondaires du mode
   sombre (`#1c2533`, `#b5bbc4`) sont dérivés.
-- **Tilia** : **palette provisoire** (bleu-vert), à remplacer par les couleurs de https://tilia.coop/ : le site n'a pas
-  pu être consulté (chaîne de certificats incomplète).
+- **Tilia** : relevées sur une capture d'écran de https://tilia.coop/ (fond crème `#f7f4ec`, bleu nuit `#121629`,
+  vert `#22a055`, vert clair sur fond sombre `#55d388`, textes secondaires `#57534e` et `#a8a29e`). Le texte blanc sur le
+  vert n'atteint pas 4,5:1 (3,4:1) : les boutons verts portent un texte bleu nuit (5,3:1), comme le reste de la marque.
+  La surface sombre `#1c2139` est dérivée.
 
 Polices : les sites de marque utilisent des polices propres (Neulis, Ubuntu pour les Tilleuls) ; l'exemple s'en tient à
 la pile système `humanist` (qui place Ubuntu en premier si elle est installée). Fournir la police de marque

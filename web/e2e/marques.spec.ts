@@ -11,7 +11,7 @@ const SITE = process.env.E2E_SITE_URL ?? 'http://localhost:8082'
 const SHOTS = process.env.E2E_SHOTS_DIR
 
 const BRANDS = [
-  { slug: 'tilia', name: 'Tilia', url: 'http://localhost:8083', light: { accent: '#0f6b78', bg: '#f3f7f7' }, dark: { accent: '#3fb8c9', bg: '#0f1b1e' } },
+  { slug: 'tilia', name: 'Tilia', url: 'http://localhost:8083', light: { accent: '#22a055', bg: '#f7f4ec' }, dark: { accent: '#55d388', bg: '#121629' } },
   { slug: 'les-tilleuls', name: 'Les Tilleuls', url: 'http://localhost:8084', light: { accent: '#df3011', bg: '#f0eded' }, dark: { accent: '#df3011', bg: '#131a25' } },
 ]
 
