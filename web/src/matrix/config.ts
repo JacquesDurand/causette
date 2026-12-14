@@ -1,13 +1,35 @@
 import { IS_NATIVE, NATIVE_CLIENT_URI, NATIVE_REDIRECT_URI } from '../native/platform'
+import { parseColor } from '../ui/theme'
 
 export interface OrganizationConfig {
   name: string
   logoUrl?: string
 }
 
-export interface ThemeConfig {
+/** Couleurs d'un thème pour un mode (clair ou sombre) : `#rgb`, `#rrggbb` ou `rgb(r, g, b)`. */
+export interface ThemePalette {
+  /** Fond de la page. */
+  bg?: string
+  /** Surface : barre latérale, en-têtes, boîtes de dialogue. */
+  panel?: string
+  /** Texte principal. */
+  text?: string
+  /** Texte secondaire. */
+  muted?: string
   accent?: string
+  /** Texte posé sur l'accent (boutons, pastilles). Blanc par défaut en clair. */
   accentContrast?: string
+}
+
+/** Piles de polices système proposées (aucune police n'est chargée). */
+export const THEME_FONTS = ['system', 'humanist', 'geometric', 'serif'] as const
+export type ThemeFont = (typeof THEME_FONTS)[number]
+
+export interface ThemeConfig extends Pick<ThemePalette, 'accent' | 'accentContrast'> {
+  /** `accent` et `accentContrast` à la racine valent pour les deux modes (ancien format, toujours valide). */
+  font?: ThemeFont
+  light?: ThemePalette
+  dark?: ThemePalette
 }
 
 export interface AppConfig {
@@ -55,6 +77,43 @@ function requireString(value: unknown, field: string): string {
   return value
 }
 
+const PALETTE_KEYS = ['bg', 'panel', 'text', 'muted', 'accent', 'accentContrast'] as const
+
+/** Une couleur invalide n'empêche jamais de démarrer : elle est ignorée et signalée dans la console. */
+function parsePalette(raw: Record<string, unknown>, path: string): ThemePalette {
+  const palette: ThemePalette = {}
+  for (const key of PALETTE_KEYS) {
+    const value = raw[key]
+    if (value === undefined) continue
+    if (typeof value === 'string' && parseColor(value) !== null) palette[key] = value.trim()
+    else console.warn(`Thème : couleur « ${path}${key} » invalide, valeur par défaut conservée.`)
+  }
+  return palette
+}
+
+function parseTheme(raw: Record<string, unknown>): ThemeConfig {
+  const theme: ThemeConfig = {}
+  const { accent, accentContrast } = parsePalette(raw, 'theme.')
+  if (typeof accent === 'string') theme.accent = accent
+  if (typeof accentContrast === 'string') theme.accentContrast = accentContrast
+
+  if (raw.font !== undefined) {
+    if (typeof raw.font === 'string' && (THEME_FONTS as readonly string[]).includes(raw.font)) {
+      theme.font = raw.font as ThemeFont
+    } else {
+      console.warn(`Thème : police « theme.font » invalide (valeurs : ${THEME_FONTS.join(', ')}), police par défaut conservée.`)
+    }
+  }
+
+  for (const mode of ['light', 'dark'] as const) {
+    const value = raw[mode]
+    if (value === undefined) continue
+    if (isRecord(value)) theme[mode] = parsePalette(value, `theme.${mode}.`)
+    else console.warn(`Thème : « theme.${mode} » doit être un objet, valeurs par défaut conservées.`)
+  }
+  return theme
+}
+
 /** Valide un objet déjà désérialisé. Lève une Error au message clair (en français). */
 export function parseConfig(raw: unknown): AppConfig {
   if (!isRecord(raw)) throw new Error('Configuration invalide : un objet JSON est attendu.')
@@ -77,11 +136,7 @@ export function parseConfig(raw: unknown): AppConfig {
 
   if (raw.theme !== undefined) {
     if (!isRecord(raw.theme)) throw new Error('Configuration invalide : le champ « theme » doit être un objet.')
-    config.theme = {}
-    if (raw.theme.accent !== undefined) config.theme.accent = requireString(raw.theme.accent, 'theme.accent')
-    if (raw.theme.accentContrast !== undefined) {
-      config.theme.accentContrast = requireString(raw.theme.accentContrast, 'theme.accentContrast')
-    }
+    config.theme = parseTheme(raw.theme)
   }
 
   return config

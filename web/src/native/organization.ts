@@ -78,5 +78,10 @@ export async function fetchOrganization(
   } catch (e) {
     throw e instanceof OrganizationError ? e : new OrganizationError('Configuration invalide.')
   }
+  // Un logo donné par un chemin (`/themes/…`) est servi par le domaine de l'organisation, pas par la coque de l'appli.
+  const logo = config.organization?.logoUrl
+  if (config.organization && logo?.startsWith('/') && !logo.startsWith('//')) {
+    config.organization.logoUrl = `${org.scheme}://${org.host}${logo}`
+  }
   return { host: org.host, scheme: org.scheme, config }
 }

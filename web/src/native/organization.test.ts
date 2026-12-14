@@ -21,6 +21,16 @@ describe('fetchOrganization', () => {
     expect(f).toHaveBeenCalledWith('https://chat.asso.org/config.json', expect.objectContaining({ cache: 'no-store', redirect: 'error' }))
   })
 
+  it('résout un logo donné par un chemin sur le domaine de l’organisation, pas sur celui de l’appli', async () => {
+    const withLogo = (logoUrl: string) => respond({ ...GOOD, organization: { name: 'A', logoUrl } })
+    expect((await fetchOrganization(org, withLogo('/themes/logo.svg'))).config.organization?.logoUrl).toBe(
+      'https://chat.asso.org/themes/logo.svg',
+    )
+    expect((await fetchOrganization(org, withLogo('https://cdn.asso.org/l.svg'))).config.organization?.logoUrl).toBe(
+      'https://cdn.asso.org/l.svg',
+    )
+  })
+
   it('http seulement pour localhost / 127.0.0.1 (dev)', async () => {
     const f = respond({ ...GOOD, homeserverUrl: 'http://localhost:8008', escrowUrl: 'http://localhost:8090', accueilUrl: 'http://localhost:8091' })
     await fetchOrganization(parseOrgHost('localhost:8081')!, f)
