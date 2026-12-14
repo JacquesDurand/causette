@@ -4,6 +4,8 @@ import { parseColor } from '../ui/theme'
 export interface OrganizationConfig {
   name: string
   logoUrl?: string
+  /** Variante du logo pour le mode sombre (facultative). */
+  logoDarkUrl?: string
 }
 
 /** Couleurs d'un thème pour un mode (clair ou sombre) : `#rgb`, `#rrggbb` ou `rgb(r, g, b)`. */
@@ -131,6 +133,9 @@ export function parseConfig(raw: unknown): AppConfig {
     config.organization = { name: requireString(raw.organization.name, 'organization.name') }
     if (raw.organization.logoUrl !== undefined) {
       config.organization.logoUrl = requireString(raw.organization.logoUrl, 'organization.logoUrl')
+    }
+    if (raw.organization.logoDarkUrl !== undefined) {
+      config.organization.logoDarkUrl = requireString(raw.organization.logoDarkUrl, 'organization.logoDarkUrl')
     }
   }
 

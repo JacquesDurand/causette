@@ -3,7 +3,11 @@
   "escrowUrl": "http://localhost:8090",
   "accueilUrl": "http://localhost:8091",
   "productUrl": "http://localhost:8082",
-  "organization": { "name": "Les Tilleuls", "logoUrl": "/themes/les-tilleuls/logo.svg" },
+  "organization": {
+    "name": "Les Tilleuls",
+    "logoUrl": "/themes/les-tilleuls/logo.svg",
+    "logoDarkUrl": "/themes/les-tilleuls/logo-dark.svg"
+  },
   "theme": {
     "font": "humanist",
     "light": {

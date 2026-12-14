@@ -35,15 +35,17 @@ Pour essayer un thème sans conteneur : modifier `theme` dans `infra/web/config.
 `docker compose restart web` (sans commiter le changement).
 Une couleur invalide ou illisible est ignorée et signalée dans la console du navigateur.
 
-## Logos (à fournir par le mainteneur)
+## Logos
 
-Aucun logo n'est dans le dépôt : déposez les fichiers, ils sont servis sans reconstruire l'image.
+Ils sont servis sans reconstruire l'image (`infra/web/themes/<marque>/` est monté dans le client).
 
-- `infra/web/themes/les-tilleuls/logo.svg`
-- `infra/web/themes/tilia/logo.svg`
+- **Les Tilleuls** : `les-tilleuls/logo.svg` (fourni par le mainteneur) et `les-tilleuls/logo-dark.svg`, la même image
+  avec le texte en clair pour le mode sombre (`organization.logoDarkUrl`).
+- **Tilia** : volontairement **sans logo**, pour montrer le comportement par défaut : le nom de l'organisation s'affiche seul.
 
-Sans fichier, le logo est masqué et le nom de l'organisation reste affiché. Format conseillé : SVG ou PNG, hauteur
-d'affichage 2,5 rem (4 rem sur l'accueil), fond transparent lisible sur fond clair **et** sombre.
+Sans fichier (ou en cas d'erreur), le logo est masqué et le nom reste affiché. Format conseillé : SVG ou PNG à fond
+transparent, hauteur d'affichage 2,5 rem (4 rem sur l'accueil) ; un logo très large est réduit à la largeur disponible.
+Si le logo n'est pas lisible sur fond sombre, fournissez une variante dans `logoDarkUrl`.
 
 ## Couleurs
 

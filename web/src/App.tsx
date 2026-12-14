@@ -14,6 +14,7 @@ import { OtherTabScreen } from './ui/OtherTabScreen'
 import { ResetEncryptionScreen } from './ui/ResetEncryptionScreen'
 import { UnsupportedBrowserScreen } from './ui/UnsupportedBrowserScreen'
 import { useTabLock } from './ui/useTabLock'
+import { OrgLogo } from './ui/OrgLogo'
 
 if (import.meta.hot) {
   import.meta.hot.accept(() => import.meta.hot!.invalidate())
@@ -194,16 +195,7 @@ function Messaging() {
     case 'welcome':
       return (
         <main className="center welcome">
-          {organization?.logoUrl && (
-            <img
-              className="logo logo-welcome"
-              src={organization.logoUrl}
-              alt=""
-              onError={(e) => {
-                e.currentTarget.hidden = true
-              }}
-            />
-          )}
+          <OrgLogo organization={organization} className="logo logo-welcome" />
           <h1>{organization?.name ?? APP_NAME}</h1>
           <p className="subtitle">Discutez simplement et en toute confidentialité avec les membres de votre groupe.</p>
           {state.error && <p className="error">{state.error}</p>}

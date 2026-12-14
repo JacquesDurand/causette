@@ -5,6 +5,7 @@ import { APP_NAME, getConfig } from '../matrix/config'
 import { organizationDomain } from '../native/organization'
 import { IS_NATIVE } from '../native/platform'
 import { forgetJoinToken, loginHintFor, rememberDisplayName, takeJoinToken } from './joinLink'
+import { OrgLogo } from './OrgLogo'
 
 if (import.meta.hot) {
   import.meta.hot.accept(() => import.meta.hot!.invalidate())
@@ -149,16 +150,7 @@ export function JoinScreen() {
 
   return (
     <main className="center welcome" aria-labelledby="join-title" aria-busy={step.kind === 'checking' || busy}>
-      {organization?.logoUrl && (
-        <img
-          className="logo logo-welcome"
-          src={organization.logoUrl}
-          alt=""
-          onError={(e) => {
-            e.currentTarget.hidden = true
-          }}
-        />
-      )}
+      <OrgLogo organization={organization} className="logo logo-welcome" />
       <h1 id="join-title" className="reset-title" ref={title} tabIndex={-1}>
         {step.kind === 'checking' ? APP_NAME : heading}
       </h1>

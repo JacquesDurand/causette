@@ -31,6 +31,14 @@ describe('fetchOrganization', () => {
     )
   })
 
+  it('résout aussi la variante sombre du logo sur le domaine de l’organisation', async () => {
+    const cfg = await fetchOrganization(
+      org,
+      respond({ ...GOOD, organization: { name: 'A', logoUrl: '/l.svg', logoDarkUrl: '/l-sombre.svg' } }),
+    )
+    expect(cfg.config.organization?.logoDarkUrl).toBe('https://chat.asso.org/l-sombre.svg')
+  })
+
   it('http seulement pour localhost / 127.0.0.1 (dev)', async () => {
     const f = respond({ ...GOOD, homeserverUrl: 'http://localhost:8008', escrowUrl: 'http://localhost:8090', accueilUrl: 'http://localhost:8091' })
     await fetchOrganization(parseOrgHost('localhost:8081')!, f)

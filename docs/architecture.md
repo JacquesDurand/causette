@@ -593,7 +593,7 @@ Un client web peut s'afficher aux couleurs d'une organisation **uniquement par s
 
 | Réglage | Rôle |
 |---|---|
-| `organization.name`, `organization.logoUrl` | Nom et logo (chemin servi par le domaine du client, ou adresse `https://`). Un logo absent ou en erreur est simplement masqué. |
+| `organization.name`, `organization.logoUrl`, `organization.logoDarkUrl` | Nom, logo et sa variante facultative pour le mode sombre (chemin servi par le domaine du client, ou adresse `https://`). Un logo absent ou en erreur est simplement masqué : le nom reste affiché. |
 | `theme.light`, `theme.dark` | Couleurs par mode : `bg` (fond), `panel` (surface : barre latérale, en-têtes, dialogues), `text`, `muted` (texte secondaire), `accent`, `accentContrast` (texte sur l'accent). Toutes facultatives. |
 | `theme.accent`, `theme.accentContrast` | Ancien format, toujours valide : valent pour les deux modes (`light` et `dark` les remplacent). |
 | `theme.font` | Pile de polices **système** : `system` (défaut), `humanist`, `geometric`, `serif`. Aucune police n'est chargée (la CSP `font-src 'self'` l'interdit pour un service tiers). Une police propre à une marque demanderait un fichier servi par le domaine du client : non fait, à décider. |
