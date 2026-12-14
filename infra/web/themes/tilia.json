@@ -1,0 +1,25 @@
+{
+  "homeserverUrl": "http://localhost:8008",
+  "escrowUrl": "http://localhost:8090",
+  "accueilUrl": "http://localhost:8091",
+  "productUrl": "http://localhost:8082",
+  "organization": { "name": "Tilia", "logoUrl": "/themes/tilia/logo.svg" },
+  "theme": {
+    "light": {
+      "bg": "#f3f7f7",
+      "panel": "#ffffff",
+      "text": "#1b2a2e",
+      "muted": "#4a5c61",
+      "accent": "#0f6b78",
+      "accentContrast": "#ffffff"
+    },
+    "dark": {
+      "bg": "#0f1b1e",
+      "panel": "#172629",
+      "text": "#e8f1f2",
+      "muted": "#a9bfc3",
+      "accent": "#3fb8c9",
+      "accentContrast": "#0b1a1d"
+    }
+  }
+}

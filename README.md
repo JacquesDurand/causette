@@ -23,6 +23,9 @@ pnpm dev                   # http://localhost:5173
 Comptes de test : voir `infra/dev-users.md`.
 Astuce : ouvrir un second compte sur http://127.0.0.1:5173 (stockage séparé de localhost).
 
+Clients aux couleurs de Tilia (:8083) et des Tilleuls (:8084) sur la même stack : `docker compose --profile brands up -d --build web-tilia web-tilleuls`
+(voir [infra/web/themes/README.md](infra/web/themes/README.md)).
+
 Domaine produit (`site/`, port 8082) : page d'accueil provisoire et page de repli des liens d'invitation,
 par ex. http://localhost:8082/rejoindre/localhost:8081#t=abc (renvoie vers le client web de l'organisation).
 Variables du service `site` (voir `infra/compose.yaml`) : `ANDROID_PACKAGE` et `ANDROID_CERT_SHA256`

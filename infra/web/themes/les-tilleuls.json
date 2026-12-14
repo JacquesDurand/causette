@@ -1,0 +1,26 @@
+{
+  "homeserverUrl": "http://localhost:8008",
+  "escrowUrl": "http://localhost:8090",
+  "accueilUrl": "http://localhost:8091",
+  "productUrl": "http://localhost:8082",
+  "organization": { "name": "Les Tilleuls", "logoUrl": "/themes/les-tilleuls/logo.svg" },
+  "theme": {
+    "font": "humanist",
+    "light": {
+      "bg": "#f0eded",
+      "panel": "#ffffff",
+      "text": "#131a25",
+      "muted": "#414956",
+      "accent": "#df3011",
+      "accentContrast": "#ffffff"
+    },
+    "dark": {
+      "bg": "#131a25",
+      "panel": "#1c2533",
+      "text": "#f0eded",
+      "muted": "#b5bbc4",
+      "accent": "#df3011",
+      "accentContrast": "#ffffff"
+    }
+  }
+}
