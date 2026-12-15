@@ -78,7 +78,6 @@ L'admin de démo s'appelle `admin-demo`, avec le mot de passe de l'étape 1.2.
 
 1. Cliquez sur **Toute l'association**.
    - La conversation s'ouvre, avec un cadenas : elle est chiffrée.
-   - Un bandeau peut dire que « Causette » ne s'est pas encore connecté : c'est normal, Causette est le robot de l'association.
 2. Cliquez sur **Membres de l’association**.
    - La liste ne montre que « Admin de démo (administrateur) (vous) ».
 3. Cliquez sur **Fermer**.
