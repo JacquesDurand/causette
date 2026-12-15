@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { KnownMembership, RoomMemberEvent, type MatrixClient, type MatrixEvent, type Room, type RoomMember } from 'matrix-js-sdk'
 import { CryptoEvent } from 'matrix-js-sdk/lib/crypto-api'
+import { fetchBotUserId } from '../accueil/commonGroup'
 
 if (import.meta.hot) {
   import.meta.hot.accept(() => import.meta.hot!.invalidate())
@@ -14,10 +15,18 @@ interface UnconnectedState {
   names: string[]
 }
 
-/** Membres invités ou arrivés, sauf soi-même, dont aucun appareil n'est connu. */
-export function unconnectedMemberNames(members: Candidate[], devices: Devices, ownUserId: string | null): string[] {
+/**
+ * Membres invités ou arrivés, sauf soi-même et le robot Causette (qui n'a jamais d'appareil : il ne lit pas
+ * les messages), dont aucun appareil n'est connu.
+ */
+export function unconnectedMemberNames(
+  members: Candidate[],
+  devices: Devices,
+  ownUserId: string | null,
+  botUserId: string | null = null,
+): string[] {
   return members
-    .filter((m) => m.userId !== ownUserId)
+    .filter((m) => m.userId !== ownUserId && m.userId !== botUserId)
     .filter((m) => m.membership === KnownMembership.Invite || m.membership === KnownMembership.Join)
     .filter((m) => (devices.get(m.userId)?.size ?? 0) === 0)
     .map((m) => m.name)
@@ -46,6 +55,8 @@ export function useUnconnectedMembers(client: MatrixClient, room: Room): string[
   useEffect(() => {
     let current = true
     let latest = 0
+    // Le robot n'est jamais « à connecter » ; service injoignable : on ne l'exclut pas (cas rare et sans gravité).
+    const botUserId = fetchBotUserId()
 
     const refresh = async () => {
       const request = ++latest
@@ -56,9 +67,10 @@ export function useUnconnectedMembers(client: MatrixClient, room: Room): string[
         const members = room.getMembers()
         const userIds = members.map((m) => m.userId).filter((id) => id !== client.getUserId())
         const devices: Devices = userIds.length > 0 ? await crypto.getUserDeviceInfo(userIds, true) : new Map()
+        const bot = await botUserId
         // Une réponse plus ancienne, ou arrivée après un changement de groupe, ne doit pas s'afficher.
         if (!current || request !== latest) return
-        setState({ roomId: room.roomId, names: unconnectedMemberNames(members, devices, client.getUserId() ?? null) })
+        setState({ roomId: room.roomId, names: unconnectedMemberNames(members, devices, client.getUserId() ?? null, bot) })
       } catch (error) {
         console.warn('Vérification des appareils des membres impossible', error)
       }

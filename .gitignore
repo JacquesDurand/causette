@@ -5,6 +5,8 @@ target/
 
 infra/.secrets/
 infra/data/
+# Démo locale guidée (scripts/demo-locale.sh) : mot de passe de l'admin de démo, journal de construction
+infra/.demo/
 # Démo de prod (infra/demo) : réglages locaux, secrets générés, configs rendues, sauvegardes
 infra/demo/demo.env
 infra/demo/.state/

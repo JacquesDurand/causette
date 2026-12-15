@@ -4,6 +4,9 @@ import type { MatrixClient, Room } from 'matrix-js-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { unconnectedMemberNames, unconnectedNotice, useUnconnectedMembers } from './useUnconnectedMembers'
 
+const BOT = '@causette:test'
+vi.mock('../accueil/commonGroup', () => ({ fetchBotUserId: vi.fn(async () => BOT) }))
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 let container: HTMLDivElement
@@ -40,6 +43,18 @@ describe('unconnectedMemberNames', () => {
     const devices = new Map([['@marie:test', new Map()]])
 
     expect(unconnectedMemberNames(members, devices, '@alice:test')).toEqual(['Marie', 'Paul'])
+  })
+})
+
+describe('unconnectedMemberNames et le robot', () => {
+  it('ne compte jamais le robot Causette, qui n’a pas d’appareil', () => {
+    const members = [
+      { userId: BOT, name: 'Causette', membership: 'join' },
+      { userId: '@marie:test', name: 'Marie', membership: 'join' },
+    ]
+    expect(unconnectedMemberNames(members, new Map(), '@alice:test', BOT)).toEqual(['Marie'])
+    // Sans identifiant du robot (service injoignable), il reste compté comme avant
+    expect(unconnectedMemberNames(members, new Map(), '@alice:test', null)).toEqual(['Causette', 'Marie'])
   })
 })
 
@@ -143,6 +158,14 @@ describe('useUnconnectedMembers', () => {
       fake.emit('crypto.devicesUpdated', ['@marie:test'], false)
     })
 
+    expect(statusText()).toBe('')
+  })
+
+  it('n’affiche pas le bandeau pour le seul robot du groupe commun', async () => {
+    const fake = fakeClient({})
+    const room = fakeRoom('!commun:test', [{ roomId: '!commun:test', userId: BOT, name: 'Causette', membership: 'join' }])
+    await render(fake.client, room)
+    await flush()
     expect(statusText()).toBe('')
   })
 

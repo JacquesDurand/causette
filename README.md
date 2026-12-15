@@ -32,6 +32,8 @@ Variables du service `site` (voir `infra/compose.yaml`) : `ANDROID_PACKAGE` et `
 (`/.well-known/assetlinks.json`, valeurs factices en dev), `APP_INSTALL_URL` (bouton « Installer l'appli »,
 masqué si vide).
 
+Démo locale guidée (PC + téléphone Android, un script prépare tout) : [docs/demo-locale.md](docs/demo-locale.md).
+
 Démo sur Internet (Caddy, HTTPS, APK de démo signé) : [infra/demo/README.md](infra/demo/README.md).
 
 ### Stack créée avec Postgres 17
