@@ -56,6 +56,27 @@ describe('parseConfig', () => {
   it('rejette un thème qui n’est pas un objet', () => {
     expect(() => parseConfig({ ...MINIMAL, theme: 'bleu' })).toThrow(/theme/)
   })
+
+  it('accepte un thème complet avec variantes claire et sombre et une police système', () => {
+    const theme = {
+      accent: '#3b6',
+      font: 'humanist',
+      light: { bg: '#fff', panel: 'rgb(250, 250, 250)', text: '#111', muted: '#555', accent: '#a00', accentContrast: '#fff' },
+      dark: { bg: '#000', accent: '#f66' },
+    }
+    expect(parseConfig({ ...MINIMAL, theme }).theme).toEqual(theme)
+  })
+
+  it('ignore une couleur ou une police invalide sans refuser la configuration, et le signale', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const config = parseConfig({
+      ...MINIMAL,
+      theme: { accent: 'bleu', font: 'Papyrus', light: { text: 12, bg: '#fff' }, dark: [] },
+    })
+    expect(config.theme).toEqual({ light: { bg: '#fff' } })
+    expect(warn).toHaveBeenCalledTimes(4)
+    warn.mockRestore()
+  })
 })
 
 describe('loadConfig', () => {

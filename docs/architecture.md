@@ -586,3 +586,25 @@ Lien d'invitation : `https://<domaine-produit>/rejoindre/<domaine-de-l-organisat
 **Hameçonnage** : la page affiche le domaine de l'organisation en toutes lettres, mais un lien forgé vers un domaine tiers reste possible, comme pour tout lien d'invitation ; le jeton n'est utile qu'auprès de l'organisation qui l'a émis.
 
 **Appli Android** (issue #90) : le même lien ouvre l'appli installée (lien d'appli `autoVerify` sur `/rejoindre/*` et `/oauth/retour` du domaine produit). Elle charge `https://<domaine-de-l-organisation>/config.json` (validé), mémorise l'organisation et ouvre « Rejoindre ». La connexion à MAS utilise `client_uri` = domaine produit et revient par `https://<domaine-produit>/oauth/retour` (repli : schéma inversé du domaine produit). Détails, limites et parcours sur émulateur : [android.md](android.md). Le site n'a pas de page `/oauth/retour` : avec un lien d'appli vérifié, Android ouvre l'appli sans charger la page.
+
+## 13. Thèmes de marque (issue #104)
+
+Un client web peut s'afficher aux couleurs d'une organisation **uniquement par son `config.json`** (`organization` et `theme`), sans build propre. Le thème s'applique au web et à l'appli Android (qui lit le `config.json` de l'organisation désignée par l'invitation ; un `logoUrl` en chemin, comme `/themes/tilia/logo.svg`, y est résolu sur le domaine de l'organisation).
+
+| Réglage | Rôle |
+|---|---|
+| `organization.name`, `organization.logoUrl`, `organization.logoDarkUrl` | Nom, logo et sa variante facultative pour le mode sombre (chemin servi par le domaine du client, ou adresse `https://`). Un logo absent ou en erreur est simplement masqué : le nom reste affiché. |
+| `theme.light`, `theme.dark` | Couleurs par mode : `bg` (fond), `panel` (surface : barre latérale, en-têtes, dialogues), `text`, `muted` (texte secondaire), `accent`, `accentContrast` (texte sur l'accent). Toutes facultatives. |
+| `theme.accent`, `theme.accentContrast` | Ancien format, toujours valide : valent pour les deux modes (`light` et `dark` les remplacent). |
+| `theme.font` | Pile de polices **système** : `system` (défaut), `humanist`, `geometric`, `serif`. Aucune police n'est chargée (la CSP `font-src 'self'` l'interdit pour un service tiers). Une police propre à une marque demanderait un fichier servi par le domaine du client : non fait, à décider. |
+
+Couleurs : `#rgb`, `#rrggbb` ou `rgb(r, g, b)` (entiers 0 à 255), et rien d'autre (`parseColor`, `web/src/ui/theme.ts`).
+
+**Sécurité** : le thème est écrit dans une feuille `<style id="causette-theme">` construite **uniquement** à partir de couleurs revalidées et normalisées en `#rrggbb` et de piles de polices fixes ; aucun texte de la config n'entre dans le CSS (pas d'injection, pas de `url()`). La CSP autorise déjà `style-src 'unsafe-inline'`, aucun assouplissement.
+
+**Contraste (WCAG AA, 4,5:1)** : `parseConfig` écarte une couleur de format invalide (valeur par défaut conservée, avertissement dans la console). `applyTheme` contrôle ensuite chaque mode séparément, sur la palette complète (config par-dessus les valeurs par défaut de `index.css`) : texte sur fond, sur surface, sur bulle et sur bulle propre (20 % d'accent sur le fond), texte secondaire sur fond et sur surface, texte sur accent. Si un contrôle échoue, **tout le mode** garde ses couleurs par défaut, avec un avertissement dans la console. L'appli démarre dans tous les cas. L'accent n'est jamais utilisé comme couleur de texte (`styles.test.ts`) : une couleur de marque trop claire pour le texte reste valable en accent ou en fond.
+
+Dès que `bg`, `panel` ou `text` change, les bulles et les bordures sont dérivées du texte et du fond (`color-mix`). Prévisualisation, exemples et logos : [infra/web/themes/README.md](../infra/web/themes/README.md).
+
+![Les Tilleuls, mode clair](themes-les-tilleuls-clair.png)
+![Tilia, mode sombre](themes-tilia-sombre.png)

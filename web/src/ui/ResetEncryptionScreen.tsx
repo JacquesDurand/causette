@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getConfig } from '../matrix/config'
 import type { ResetResult } from '../matrix/encryption'
+import { OrgLogo } from './OrgLogo'
 
 if (import.meta.hot) {
   import.meta.hot.accept(() => import.meta.hot!.invalidate())
@@ -73,16 +74,7 @@ export function ResetEncryptionScreen({ onReset, onLogout }: Props) {
 
   return (
     <main className="center welcome" aria-labelledby="reset-title" aria-busy={step.kind === 'working'}>
-      {organization?.logoUrl && (
-        <img
-          className="logo logo-welcome"
-          src={organization.logoUrl}
-          alt=""
-          onError={(e) => {
-            e.currentTarget.hidden = true
-          }}
-        />
-      )}
+      <OrgLogo organization={organization} className="logo logo-welcome" />
       <h1 id="reset-title" className="reset-title" ref={title} tabIndex={-1}>
         {heading}
       </h1>

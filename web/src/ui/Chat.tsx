@@ -11,6 +11,7 @@ import { InviteMemberDialog } from './InviteMemberDialog'
 import { useClientUpdates } from './useClientUpdates'
 import { unconnectedNotice, useUnconnectedMembers } from './useUnconnectedMembers'
 import { describeInviteError } from './userId'
+import { OrgLogo } from './OrgLogo'
 
 if (import.meta.hot) {
   import.meta.hot.accept(() => import.meta.hot!.invalidate())
@@ -91,16 +92,7 @@ export function Chat({ client, onLogout }: Props) {
       <aside className="sidebar">
         <header>
           <div className="brand">
-            {organization?.logoUrl && (
-              <img
-                className="logo"
-                src={organization.logoUrl}
-                alt={organization.name}
-                onError={(e) => {
-                  e.currentTarget.hidden = true
-                }}
-              />
-            )}
+            <OrgLogo organization={organization} alt={organization?.name} />
             <strong>{client.getUser(client.getSafeUserId())?.displayName ?? client.getSafeUserId()}</strong>
           </div>
           <button className="link" onClick={onLogout}>
